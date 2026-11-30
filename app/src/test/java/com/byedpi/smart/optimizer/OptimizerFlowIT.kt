@@ -60,7 +60,7 @@ class OptimizerFlowIT {
             }
         }
 
-        override fun basePortFor(slot: Int): Int = WORKER_BASE_PORT + slot
+        override fun basePortFor(slot: Int): Int = OptimizerFlow.WORKER_BASE_PORT + slot
     }
 
     private class FakeProber(
@@ -121,7 +121,7 @@ class OptimizerFlowIT {
         Configuration(
             args = listOf("ciadpi", args),
             host = "127.0.0.1",
-            port = argsToPort[args] ?: (WORKER_BASE_PORT + slot),
+            port = argsToPort[args] ?: (OptimizerFlow.WORKER_BASE_PORT + slot),
         )
 
     /** A - fast and healthy, B - slow but working, C - blocked, D - engine crash. */
