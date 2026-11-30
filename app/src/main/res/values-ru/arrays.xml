@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Display names (Russian) -->
+    <string-array name="applist_types">
+        <item>Все приложения</item>
+        <item>Белый список (только выбранные)</item>
+        <item>Чёрный список (все, кроме выбранных)</item>
+    </string-array>
+</resources>

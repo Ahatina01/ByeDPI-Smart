@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Raw values of the app filter setting; keep in sync with values-ru -->
+    <string-array name="applist_types_entries">
+        <item>disable</item>
+        <item>whitelist</item>
+        <item>blacklist</item>
+    </string-array>
+
+    <!-- Display names (English) -->
+    <string-array name="applist_types">
+        <item>All applications</item>
+        <item>Whitelist (only selected)</item>
+        <item>Blacklist (all except selected)</item>
+    </string-array>
+</resources>
