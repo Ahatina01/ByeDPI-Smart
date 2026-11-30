@@ -61,6 +61,17 @@
 Ошибки `HomeScreen`/`ResultsScreen`/`AppViewModel` были каскадом от
 `OptimizerService.State` и отдельно не правились.
 
+### Второй проход (run 46493904978)
+
+`compileDebugKotlin` прошёл. Остались ошибки компиляции unit-тестов:
+
+9. `OptimizerFlowIT.kt` — `WORKER_BASE_PORT` из companion-объекта не виден
+   без квалификации в другом файле: `OptimizerFlow.WORKER_BASE_PORT` (2 места).
+10. `ScoreModelTest.kt` — имя теста с `..` недопустимо в JVM-именах методов:
+    `normalizations are clamped to 0 and 1`.
+
+Исправления в коммите `0ffe9bc` ветки `fix-root`, CI run `46495079004`.
+
 ## Почему GitHub Actions, а не локальная сборка
 
 Проверено экспериментально: песочница разрешает только ограниченный набор

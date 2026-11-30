@@ -7,6 +7,7 @@ import com.byedpi.smart.measure.ProbeSample
 import com.byedpi.smart.measure.ProbeTarget
 import com.byedpi.smart.measure.TrafficBudget
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -257,7 +258,7 @@ class OptimizerFlowIT {
         val candidates = candidates("A", "B", "C")
 
         runBlocking {
-            val job = launch { flow.run(candidates) }
+            val job = launch(Dispatchers.IO) { flow.run(candidates) }
 
             // wait until the flow is suspended inside the gated lease
             var waited = 0

@@ -22,7 +22,7 @@ class PlaybackGuardTest {
         val g = guard()
         // 300 KB/s for 12 samples of 10 s
         repeat(12) {
-            bytes += 300L * 1024
+            bytes += 300L * 1024 * 10
             time += 10_000
             g.tick()
         }
@@ -61,7 +61,7 @@ class PlaybackGuardTest {
     fun `activity ends when traffic stops`() {
         val g = guard()
         repeat(12) {
-            bytes += 300L * 1024
+            bytes += 300L * 1024 * 10
             time += 10_000
             g.tick()
         }
