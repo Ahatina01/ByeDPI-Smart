@@ -32,8 +32,10 @@ jobs:
         run: |
           set -e
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          yes | "$SDKMANAGER" --install "ndk;27.1.12297006" "cmake;3.22.1" > /dev/null
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses > /dev/null
+          set -o pipefail
+          "$SDKMANAGER" --install "platforms;android-36" "ndk;27.1.12297006" "cmake;3.22.1"
 
       - name: Run unit and integration tests
         shell: bash
