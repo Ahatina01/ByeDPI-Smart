@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ByeDPI Smart</string>
+
+    <!-- Common -->
+    <string name="common_ok">OK</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_yes">Yes</string>
+    <string name="common_no">No</string>
+    <string name="common_delete">Delete</string>
+    <string name="common_stop">Stop</string>
+    <string name="common_error">Error</string>
+    <string name="common_loading">Loading…</string>
+    <string name="common_empty">Empty</string>
+    <string name="toast_copied">Copied</string>
+
+    <!-- Notification channels / service -->
+    <string name="vpn_channel_name">VPN</string>
+    <string name="proxy_channel_name">Proxy</string>
+    <string name="notification_title">ByeDPI Smart</string>
+    <string name="vpn_notification_content">VPN tunnel is active</string>
+    <string name="proxy_notification_content">Local proxy is active</string>
+    <string name="service_paused_text">Service is paused</string>
+    <string name="service_pause_btn">Pause</string>
+    <string name="service_stop_btn">Stop</string>
+    <string name="service_start_btn">Start</string>
+    <string name="toggle_connect">Toggle connection</string>
+    <string name="failed_to_start">Failed to start %1$s</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_stats">Statistics</string>
+    <string name="nav_results">Results</string>
+    <string name="nav_profiles">Profiles</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Home -->
+    <string name="status_disconnected">Disconnected</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_optimizing">Optimizing</string>
+    <string name="status_error">Error</string>
+    <string name="btn_connect">Connect</string>
+    <string name="btn_disconnect">Disconnect</string>
+    <string name="btn_reoptimize">Re-optimize</string>
+    <string name="mode_auto">Auto</string>
+    <string name="mode_manual">Manual</string>
+    <string name="metric_latency">Latency</string>
+    <string name="metric_speed">Speed</string>
+    <string name="metric_stability">Stability</string>
+    <string name="metric_youtube">YouTube</string>
+    <string name="youtube_ok">available</string>
+    <string name="youtube_fail">blocked</string>
+    <string name="youtube_unknown">unknown</string>
+    <string name="metric_unavailable">—</string>
+    <string name="metric_ms">%1$d ms</string>
+    <string name="metric_mbps">%1$.1f Mbps</string>
+    <string name="metric_percent">%1$d%%</string>
+    <string name="error_vpn_permission">VPN permission denied</string>
+    <string name="baseline_direct_ok">YouTube is reachable without a bypass</string>
+
+    <!-- Optimizer progress -->
+    <string name="optimizer_channel_name">Optimization</string>
+    <string name="title_optimizer">Strategy optimization</string>
+    <string name="optimizer_progress">Testing %1$d of %2$d</string>
+    <string name="optimizer_stop">Stop</string>
+    <string name="optimizing_stage_baseline">Measuring direct access</string>
+    <string name="optimizing_stage_screen">Quick screening</string>
+    <string name="optimizing_stage_metrics">Measuring metrics</string>
+    <string name="optimizing_stage_verify">Re-checking the best</string>
+    <string name="optimizer_finished">Optimization finished</string>
+    <string name="optimizer_cancelled">Optimization cancelled</string>
+    <string name="optimizer_failed">Optimization failed</string>
+    <string name="optimizer_no_candidate">No working configuration found</string>
+    <string name="optimizer_applied">Applied: %1$s</string>
+    <string name="optimizer_budget_exhausted">Traffic budget exhausted, picking the best of tested</string>
+
+    <!-- Results -->
+    <string name="results_score">Score</string>
+    <string name="results_success_rate">Success</string>
+    <string name="results_ping">Ping</string>
+    <string name="results_ttfb">TTFB</string>
+    <string name="results_speed">Speed</string>
+    <string name="results_apply">Apply</string>
+    <string name="results_empty">No test results yet. Run the optimization first.</string>
+    <string name="results_winner">Best</string>
+    <string name="results_direct">Direct (no bypass)</string>
+    <string name="results_engine_fail">Engine failure</string>
+
+    <!-- Profiles -->
+    <string name="profiles_wifi">Wi-Fi</string>
+    <string name="profiles_cellular">Mobile network</string>
+    <string name="profiles_current">Current configuration</string>
+    <string name="profiles_history">History</string>
+    <string name="profiles_check">Check</string>
+    <string name="profiles_delete">Delete profile</string>
+    <string name="profiles_empty">No profiles yet. They are created after the first optimization.</string>
+    <string name="profiles_last_optimized">Last optimized: %1$s</string>
+    <string name="profiles_uses">Applied %1$d times</string>
+    <string name="profiles_score">Score %1$d</string>
+
+    <!-- Stats -->
+    <string name="stats_latency">Latency, ms</string>
+    <string name="stats_success">Success rate, %</string>
+    <string name="stats_traffic_session">Session traffic</string>
+    <string name="stats_traffic_total">Total traffic</string>
+    <string name="stats_uptime">Uptime</string>
+    <string name="stats_switches">Configuration switches</string>
+    <string name="stats_empty">No data yet. Connect to start monitoring.</string>
+    <string name="traffic_bytes">%1$s down / %2$s up</string>
+
+    <!-- Settings -->
+    <string name="settings_category_engine">Engine</string>
+    <string name="settings_category_auto">Automatic mode</string>
+    <string name="settings_category_apps">Applications</string>
+    <string name="settings_category_ui">Appearance</string>
+    <string name="settings_category_diagnostics">Diagnostics and data</string>
+    <string name="engine_mode">Connection mode</string>
+    <string name="engine_mode_vpn">VPN (all traffic)</string>
+    <string name="engine_mode_proxy">Local proxy</string>
+    <string name="engine_cmd_enable">Use command-line settings</string>
+    <string name="engine_cmd_args">Command-line arguments</string>
+    <string name="engine_cmd_args_hint">e.g. -o1 -a1 -r-5+se</string>
+    <string name="engine_proxy_ip">Proxy IP</string>
+    <string name="engine_proxy_port">Proxy port</string>
+    <string name="engine_dns">DNS server</string>
+    <string name="engine_ipv6">IPv6 support</string>
+    <string name="engine_sni">Fake SNI for {sni} in strategies</string>
+    <string name="auto_mode_enable">Automatic mode</string>
+    <string name="auto_mode_lite">Light test (≤ 4 MB)</string>
+    <string name="auto_optimize_on_connect">Optimize on connect</string>
+    <string name="auto_monitoring">Runtime health monitoring</string>
+    <string name="auto_monitoring_summary">Periodically checks YouTube availability through the tunnel and switches the configuration on degradation</string>
+    <string name="auto_min_battery">Skip auto-optimization below 20% battery (not charging)</string>
+    <string name="apps_filter">Application filter</string>
+    <string name="apps_filter_disable">All applications</string>
+    <string name="apps_filter_whitelist">Whitelist (only selected)</string>
+    <string name="apps_filter_blacklist">Blacklist (all except selected)</string>
+    <string name="apps_select">Select applications</string>
+    <string name="ui_theme">Theme</string>
+    <string name="ui_theme_system">System</string>
+    <string name="ui_theme_light">Light</string>
+    <string name="ui_theme_dark">Dark</string>
+    <string name="ui_language">Language</string>
+    <string name="ui_language_system">System</string>
+    <string name="settings_autostart">Start on boot</string>
+    <string name="battery_optimization">Disable battery optimization</string>
+    <string name="diagnostics_build_report">Build diagnostics report</string>
+    <string name="diagnostics_copy">Copy report</string>
+    <string name="settings_import">Import settings</string>
+    <string name="settings_export">Export settings</string>
+    <string name="settings_reset">Reset all settings</string>
+    <string name="settings_reset_confirm">All settings, profiles and history will be deleted. Continue?</string>
+    <string name="settings_about">About</string>
+    <string name="import_failed">Import failed</string>
+    <string name="export_failed">Export failed</string>
+
+    <!-- Private DNS -->
+    <string name="private_dns">Private DNS</string>
+    <string name="private_dns_inactive">inactive</string>
+    <string name="private_dns_unknown">unknown</string>
+    <string name="private_dns_unsupported">unsupported</string>
+    <string name="private_dns_settings_message">Private DNS (DoT) is enabled in the system settings. It may conflict with ByeDPI, check the documentation.</string>
+    <string name="private_dns_settings_unavailable">Could not open the settings screen</string>
+    <string name="dns_system">system</string>
+
+    <!-- Diagnostics report -->
+    <string name="mode_setting">Mode</string>
+    <string name="dbs_ip_setting">DNS server</string>
+    <string name="ipv6_setting">IPv6</string>
+    <string name="applist_setting">Application filter</string>
+    <string name="bye_dpi_proxy_ip_setting">Proxy IP</string>
+    <string name="byedpi_proxy_port_setting">Proxy port</string>
+    <string name="permission_category">Permissions</string>
+    <string name="storage_access">Storage access</string>
+    <string name="diagnostic_none">none</string>
+    <string name="diagnostic_device">Device</string>
+    <string name="diagnostic_android_version">Android version</string>
+    <string name="diagnostic_kernel_version">Kernel version</string>
+    <string name="diagnostic_app_version">App version</string>
+    <string name="diagnostic_app_settings">Application settings</string>
+    <string name="diagnostic_command_line">Command-line settings</string>
+    <string name="diagnostic_strategy">Strategy</string>
+    <string name="diagnostic_vpn_permission">VPN permission</string>
+    <string name="diagnostic_vpn_allowed">granted</string>
+    <string name="diagnostic_vpn_denied">denied</string>
+    <string name="diagnostic_battery_exclusion">Battery optimization exclusion</string>
+    <string name="diagnostic_test_settings">Test settings</string>
+    <string name="test_delay">Delay</string>
+    <string name="test_requests">Requests per domain</string>
+    <string name="test_requests_limit">Concurrent requests</string>
+    <string name="test_timeout">Request timeout</string>
+    <string name="test_settings_sni">SNI for strategies</string>
+    <string name="test_settings_usercommands">Custom strategies</string>
+    <string name="domain_lists">Domain lists</string>
+    <string name="diagnostic_enabled">enabled</string>
+    <string name="diagnostic_disabled">disabled</string>
+    <string name="diagnostic_yes">yes</string>
+    <string name="diagnostic_no">no</string>
+    <string name="diagnostic_available">available</string>
+    <string name="diagnostic_unavailable">unavailable</string>
+    <string name="diagnostic_proxy">Proxy</string>
+    <string name="diagnostic_seconds"> s</string>
+</resources>

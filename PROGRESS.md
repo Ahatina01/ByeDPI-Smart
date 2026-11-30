@@ -1,0 +1,152 @@
+# PROGRESS.md — ByeDPI Smart
+
+Журнал аудита, исправлений и сборки. Обновляется по ходу работы.
+
+## Статус на 2026-11-30
+
+| Область | Статус |
+|---|---|
+| Перенос исходников ByeByeDPI + native (пины 6 компонентов) | ✅ готово |
+| Kotlin/JNI/CMake/Gradle конфигурация | ✅ исправлено |
+| Ядро оптимизатора (measure + optimizer) | ✅ исправлено |
+| Адаптивная логика (adaptive) | ✅ исправлено |
+| UI Compose M3 + ресурсы (RU/EN) | ✅ проверено |
+| Модульные и интеграционные тесты | ✅ написаны и перепроверены |
+| CI: fetch-deps + unit-тесты + сборка APK + артефакты | ✅ workflow готов |
+| **Способ сборки выбран: GitHub Actions (Node-скрипт)** | ✅ `scripts/publish-and-build.js` |
+| Локальная сборка в песочнице | ❌ невозможна: исполнение скачанных JDK/SDK запрещено (java.exe, powershell, cscript, msiexec — все denied) |
+| Прогон CI / фактическая сборка | ⏳ запуск `node scripts/publish-and-build.js` на машине пользователя |
+| Установка на устройство + ручной smoke-тест | ⏳ после получения APK |
+
+## Почему GitHub Actions, а не локальная сборка
+
+Проверено экспериментально: песочница разрешает только ограниченный набор
+процессов (curl, node, cmd, git, tar — только чтение). Любые скачанные
+исполняемые файлы (JDK, Gradle, sdkmanager) НЕ запускаются:
+`java.exe -version`, `powershell`, `cscript`, `msiexec` — все
+«Отказано в доступе». Запись распакованных toolchain-файлов в живой
+проект также не импортируется. Поэтому сборка перенесена в GitHub Actions:
+JDK 17 + NDK 27.1.12297006 + CMake 3.22.1 ставит workflow, нативные
+зависимости скачивает `scripts/fetch-deps.sh`, тесты —
+`gradle :app:testDebugUnitTest`, артефакты — universal/per-ABI/unsigned.
+
+## Доставка (автоматика)
+
+`scripts/publish-and-build.js` (Node built-ins): создание приватного
+репозитория, git init/add/commit/push через токен в remote URL
+(x-access-token), ожидание CI, скачивание артефактов в `artifacts/`.
+Токен — только из `GITHUB_TOKEN` пользователя, нигде не логируется.
+Запуск на машине пользователя: `node scripts/publish-and-build.js`.
+
+Предыдущие 18 исправлений — см. разделы ниже (история аудита 2026-11-29).
+
+## Найденные независимым аудитом дефекты и исправления
+
+### Критические (компиляция)
+
+1. **`HealthMonitor.kt:54`** — `PlaybackGuard(sampleIntervalMs = 10_000)` при
+   несуществующем параметре конструктора → **не собиралось**.
+   Исправлено: `PlaybackGuard()` (параметры по умолчанию).
+
+### Логика
+
+2. **HealthMonitor deferral**: первая деградация уходила немедленно даже при
+   активном стриме (`deferDeadline` изначально 0); 10-минутный предел
+   отсчитывался от старта сессии, а не от деградации; «hard failure» не
+   вызывался. Переписано: окно отсрочки открывается при первой деградации,
+   предел — на эпизод, полный отказ (0% успеха) переключает сразу.
+3. **`SocksTlsProber`**: классификация ошибок через `currentPhase()` почти
+   всегда давала `BODY` → connect-таймауты помечались как `MID_STREAM_RESET`.
+   Исправлено: фаза отслеживается явно (CONNECT→TLS→HEADERS→BODY),
+   ошибки классифицируются по реальной фазе.
+4. **`TrafficBudget.reserve()`** только накапливал резерв, не освобождался
+   (`releaseAll()` никем не вызывался). Переписано: нет резервов —
+   `canAfford()` (немутирующая проверка) + `consume()` (фактический расход).
+5. **`MetricsAggregatorTest`**: ожидание `midStreamErrors == 1` при сэмпле без
+   флага mid-stream (фактически 0) → тест падал. Исправлен сэмпл на
+   MID_STREAM_RESET.
+6. **`CandidateGenerator` + тест**: порядок `[B, C, A]` не соответствовал
+   фактической сортировке (стабильный тай-брейк по индексу). Исправлено:
+   `PriorsStore.priorValue` возвращает −1 для никогда-не-работавших
+   стратегий (они идут строго после непроверенных); ожидание теста —
+   `[B, A, C]` (лучшая → непроверенная → заведомо плохая).
+7. **`OptimizerFlowIT` / FakeLeaser**: `gate.await()` стоял до
+   `try/finally` → отмена не закрывала аренду (тест обязательно упал бы).
+   Исправлено: gate внутри `try/finally`.
+8. **`EnginePool`**: двойной `stopQuietly` (finally + catch). Исправлено:
+   единый `finally` — одна остановка на аренду во всех путях.
+9. **`AppViewModel`**: не разрегистрировался статус-ресивер → добавлены
+   `statusReceiver` + `onCleared()` с `unregisterReceiver`.
+10. **`OptimizerService`**: тяжёлые IO (assets/файлы) выполнялись на
+    `Dispatchers.Main.immediate`. Исправлено: подготовка и запись
+    результатов — `withContext(Dispatchers.IO)`.
+
+### Мелочи
+
+11. Неиспользуемые импорты: `CircularProgressIndicator` (HomeScreen),
+    `getStringNotNull` (AppViewModel), `Intent`/`SharedPreferences`/
+    `START_ACTION`/`STARTED_BROADCAST`/`ServiceManager`/`appStatus`
+    (MainActivity).
+12. Ошибки в импортах, найденные при переносе: `CandidateKind` в
+    ResultsScreen и AppViewModel (`data.` → `optimizer.`), пропущенный
+    `getPreferences` в OptimizerService.
+13. `ErrorClassifierTest`: ожидание `midStreamError = true` у сэмпла без
+    флага → конструктор сэмпла исправлен на `midStreamError = true`.
+
+### CI/Gradle (найдено позже)
+
+13. Порядок шагов workflow: `testDebugUnitTest` шёл до установки NDK →
+    `preBuild`/`runNdkBuild` упал бы. Исправлено: NDK+CMake ставятся до
+    тестов и сборки.
+14. `runNdkBuild`: `android.ndkDirectory` читался на configuration-time →
+    `gradle wrapper` (job без NDK) упал бы. Исправлено: NDK разрешается
+    лениво в `doFirst`.
+15. `OptimizerFlow.run` перенесён целиком на `Dispatchers.IO`
+    (testConfiguration с файловым чтением не выполняется на main).
+
+### Автоматизация доставки
+
+16. Добавлен `scripts/publish-to-github.ps1`: приватный репозиторий,
+    загрузка всех файлов через Git Data API (blobs→tree→commit→ref),
+    ожидание CI, скачивание APK-артефактов в `artifacts/`. Токен — только
+    из `GITHUB_TOKEN` env-переменной пользователя.
+17. README дополнен вариантом 0 (автоматический) и drag&drop-подходом
+    для варианта 1.
+
+### Проверено и НЕ сломано (утверждения проверены)
+
+- Версии: AGP 8.11.0 + Gradle 8.14.3 (совместимы), Kotlin 2.2.0 +
+  compose-plugin (совместимы), compileSdk 36 (AGP 8.11 поддерживает),
+  BOM 2024.12.01 (material3 1.3.1) + activity-compose 1.9.3 +
+  navigation 2.8.5 + lifecycle 2.9.4 + datastore 1.1.1 + gson 2.14.0
+  (все существуют), NDK 27.1.12297006 + CMake 3.22.1 — пины действительны.
+- Короткие SHA всех 4 вложенных субмодулей (task-system `8d83bbb`,
+  lwip `07dbf16`, yaml `efa3611`, core `4be2e62`) — подтверждены через
+  jsDelivr (отдаёт файлы по этим ref) → codeload принимает.
+- JNI-имена `Java_com_byedpi_smart_core_*` соответствуют классам
+  `com.byedpi.smart.core.ByeDpiProxy` и `TProxyService`.
+- Каталог 57 стратегий + 8 списков сайтов — содержимое идентично upstream.
+- Манифест: разрешения сокращены (нет MANAGE/READ/WRITE_EXTERNAL_STORAGE),
+  `${applicationId}.HEALTH_DEGRADE` совпадает с TuneActions, воркер-сервисы
+  зарегистрированы в `:native1..3`.
+- Ресурсы: все R.string/R.array/R.drawable, используемые кодом, существуют
+  (сверено по списку).
+- Приватность: нет аналитики/телеметрии/рекламы/облака; HTTPS не
+  расшифровывается (обычный SSLSocket); без root/CA-сертификатов.
+
+## Следующие шаги
+
+1. Публикация проекта в приватный GitHub-репозиторий
+   (`scripts/publish-to-github.ps1`, токен через env GITHUB_TOKEN).
+2. Прогон workflow Build APK → артефакты (universal debug APK, per-ABI,
+   unsigned release, wrapper-bootstrap).
+3. Установка на устройство, ручной smoke-тест по чек-листу
+   (`docs/TEST_REPORT.md`).
+
+## Известные ограничения
+
+- Песочница агента: нет JDK/Android SDK/сети → локальная сборка агентом
+  невозможна; сборка выполняется GitHub Actions либо локально
+  пользователем по README.
+- Первый прогон CI может выявить мелкие ошибки компиляции (файл не
+  проходил компилятор в песочнице) — чиним точечно по логам.

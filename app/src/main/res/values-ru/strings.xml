@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ByeDPI Smart</string>
+
+    <!-- Common -->
+    <string name="common_ok">ОК</string>
+    <string name="common_cancel">Отмена</string>
+    <string name="common_yes">Да</string>
+    <string name="common_no">Нет</string>
+    <string name="common_delete">Удалить</string>
+    <string name="common_stop">Стоп</string>
+    <string name="common_error">Ошибка</string>
+    <string name="common_loading">Загрузка…</string>
+    <string name="common_empty">Пусто</string>
+    <string name="toast_copied">Скопировано</string>
+
+    <!-- Notification channels / service -->
+    <string name="vpn_channel_name">VPN</string>
+    <string name="proxy_channel_name">Прокси</string>
+    <string name="notification_title">ByeDPI Smart</string>
+    <string name="vpn_notification_content">VPN-туннель активен</string>
+    <string name="proxy_notification_content">Локальный прокси активен</string>
+    <string name="service_paused_text">Сервис приостановлен</string>
+    <string name="service_pause_btn">Пауза</string>
+    <string name="service_stop_btn">Остановить</string>
+    <string name="service_start_btn">Запустить</string>
+    <string name="toggle_connect">Переключить подключение</string>
+    <string name="failed_to_start">Не удалось запустить %1$s</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Главная</string>
+    <string name="nav_stats">Статистика</string>
+    <string name="nav_results">Результаты</string>
+    <string name="nav_profiles">Профили</string>
+    <string name="nav_settings">Настройки</string>
+
+    <!-- Home -->
+    <string name="status_disconnected">Отключено</string>
+    <string name="status_connecting">Подключение…</string>
+    <string name="status_connected">Подключено</string>
+    <string name="status_optimizing">Оптимизация</string>
+    <string name="status_error">Ошибка</string>
+    <string name="btn_connect">Подключить</string>
+    <string name="btn_disconnect">Отключить</string>
+    <string name="btn_reoptimize">Повторная оптимизация</string>
+    <string name="mode_auto">Авто</string>
+    <string name="mode_manual">Ручной</string>
+    <string name="metric_latency">Задержка</string>
+    <string name="metric_speed">Скорость</string>
+    <string name="metric_stability">Стабильность</string>
+    <string name="metric_youtube">YouTube</string>
+    <string name="youtube_ok">доступен</string>
+    <string name="youtube_fail">заблокирован</string>
+    <string name="youtube_unknown">неизвестно</string>
+    <string name="metric_unavailable">—</string>
+    <string name="metric_ms">%1$d мс</string>
+    <string name="metric_mbps">%1$.1f Мбит/с</string>
+    <string name="metric_percent">%1$d%%</string>
+    <string name="error_vpn_permission">Нет разрешения на VPN</string>
+    <string name="baseline_direct_ok">YouTube доступен напрямую, без обхода</string>
+
+    <!-- Optimizer progress -->
+    <string name="optimizer_channel_name">Оптимизация</string>
+    <string name="title_optimizer">Подбор стратегии</string>
+    <string name="optimizer_progress">Проверка %1$d из %2$d</string>
+    <string name="optimizer_stop">Остановить</string>
+    <string name="optimizing_stage_baseline">Прямая проверка доступа</string>
+    <string name="optimizing_stage_screen">Быстрая проверка кандидатов</string>
+    <string name="optimizing_stage_metrics">Замер показателей</string>
+    <string name="optimizing_stage_verify">Перепроверка лучших</string>
+    <string name="optimizer_finished">Оптимизация завершена</string>
+    <string name="optimizer_cancelled">Оптимизация отменена</string>
+    <string name="optimizer_failed">Оптимизация завершилась с ошибкой</string>
+    <string name="optimizer_no_candidate">Рабочая конфигурация не найдена</string>
+    <string name="optimizer_applied">Применено: %1$s</string>
+    <string name="optimizer_budget_exhausted">Бюджет трафика исчерпан, выбираем лучшую из проверенных</string>
+
+    <!-- Results -->
+    <string name="results_score">Балл</string>
+    <string name="results_success_rate">Успех</string>
+    <string name="results_ping">Пинг</string>
+    <string name="results_ttfb">TTFB</string>
+    <string name="results_speed">Скорость</string>
+    <string name="results_apply">Применить</string>
+    <string name="results_empty">Результатов пока нет. Сначала запустите оптимизацию.</string>
+    <string name="results_winner">Лучшая</string>
+    <string name="results_direct">Напрямую (без обхода)</string>
+    <string name="results_engine_fail">Сбой движка</string>
+
+    <!-- Profiles -->
+    <string name="profiles_wifi">Wi-Fi</string>
+    <string name="profiles_cellular">Мобильная сеть</string>
+    <string name="profiles_current">Текущая конфигурация</string>
+    <string name="profiles_history">История</string>
+    <string name="profiles_check">Проверить</string>
+    <string name="profiles_delete">Удалить профиль</string>
+    <string name="profiles_empty">Профилей пока нет. Они появятся после первой оптимизации.</string>
+    <string name="profiles_last_optimized">Последняя оптимизация: %1$s</string>
+    <string name="profiles_uses">Применена %1$d раз</string>
+    <string name="profiles_score">Балл %1$d</string>
+
+    <!-- Stats -->
+    <string name="stats_latency">Задержка, мс</string>
+    <string name="stats_success">Успешность, %</string>
+    <string name="stats_traffic_session">Трафик за сессию</string>
+    <string name="stats_traffic_total">Всего трафика</string>
+    <string name="stats_uptime">Время работы</string>
+    <string name="stats_switches">Переключения конфигурации</string>
+    <string name="stats_empty">Данных пока нет. Подключитесь, чтобы начать мониторинг.</string>
+    <string name="traffic_bytes">%1$s приём / %2$s отдача</string>
+
+    <!-- Settings -->
+    <string name="settings_category_engine">Движок</string>
+    <string name="settings_category_auto">Автоматический режим</string>
+    <string name="settings_category_apps">Приложения</string>
+    <string name="settings_category_ui">Внешний вид</string>
+    <string name="settings_category_diagnostics">Диагностика и данные</string>
+    <string name="engine_mode">Режим подключения</string>
+    <string name="engine_mode_vpn">VPN (весь трафик)</string>
+    <string name="engine_mode_proxy">Локальный прокси</string>
+    <string name="engine_cmd_enable">Использовать аргументы командной строки</string>
+    <string name="engine_cmd_args">Аргументы командной строки</string>
+    <string name="engine_cmd_args_hint">напр. -o1 -a1 -r-5+se</string>
+    <string name="engine_proxy_ip">IP прокси</string>
+    <string name="engine_proxy_port">Порт прокси</string>
+    <string name="engine_dns">DNS-сервер</string>
+    <string name="engine_ipv6">Поддержка IPv6</string>
+    <string name="engine_sni">Fake SNI для {sni} в стратегиях</string>
+    <string name="auto_mode_enable">Автоматический режим</string>
+    <string name="auto_mode_lite">Лёгкий тест (≤ 4 МБ)</string>
+    <string name="auto_optimize_on_connect">Оптимизировать при подключении</string>
+    <string name="auto_monitoring">Мониторинг соединения</string>
+    <string name="auto_monitoring_summary">Периодически проверяет доступность YouTube через туннель и переключает конфигурацию при деградации</string>
+    <string name="auto_min_battery">Не запускать авто-оптимизацию при заряде ниже 20% (без зарядки)</string>
+    <string name="apps_filter">Фильтр приложений</string>
+    <string name="apps_filter_disable">Все приложения</string>
+    <string name="apps_filter_whitelist">Белый список (только выбранные)</string>
+    <string name="apps_filter_blacklist">Чёрный список (все, кроме выбранных)</string>
+    <string name="apps_select">Выбор приложений</string>
+    <string name="ui_theme">Тема</string>
+    <string name="ui_theme_system">Системная</string>
+    <string name="ui_theme_light">Светлая</string>
+    <string name="ui_theme_dark">Тёмная</string>
+    <string name="ui_language">Язык</string>
+    <string name="ui_language_system">Системный</string>
+    <string name="settings_autostart">Автозапуск при старте устройства</string>
+    <string name="battery_optimization">Отключить оптимизацию батареи</string>
+    <string name="diagnostics_build_report">Собрать диагностический отчёт</string>
+    <string name="diagnostics_copy">Скопировать отчёт</string>
+    <string name="settings_import">Импорт настроек</string>
+    <string name="settings_export">Экспорт настроек</string>
+    <string name="settings_reset">Сбросить все настройки</string>
+    <string name="settings_reset_confirm">Все настройки, профили и история будут удалены. Продолжить?</string>
+    <string name="settings_about">О приложении</string>
+    <string name="import_failed">Не удалось импортировать</string>
+    <string name="export_failed">Не удалось экспортировать</string>
+
+    <!-- Private DNS -->
+    <string name="private_dns">Частный DNS</string>
+    <string name="private_dns_inactive">выключен</string>
+    <string name="private_dns_unknown">неизвестно</string>
+    <string name="private_dns_unsupported">не поддерживается</string>
+    <string name="private_dns_settings_message">В системе включён частный DNS (DoT). Он может конфликтовать с ByeDPI, изучите документацию.</string>
+    <string name="private_dns_settings_unavailable">Не удалось открыть экран настроек</string>
+    <string name="dns_system">системный</string>
+
+    <!-- Diagnostics report -->
+    <string name="mode_setting">Режим</string>
+    <string name="dbs_ip_setting">DNS-сервер</string>
+    <string name="ipv6_setting">IPv6</string>
+    <string name="applist_setting">Фильтр приложений</string>
+    <string name="bye_dpi_proxy_ip_setting">IP прокси</string>
+    <string name="byedpi_proxy_port_setting">Порт прокси</string>
+    <string name="permission_category">Разрешения</string>
+    <string name="storage_access">Доступ к хранилищу</string>
+    <string name="diagnostic_none">нет</string>
+    <string name="diagnostic_device">Устройство</string>
+    <string name="diagnostic_android_version">Версия Android</string>
+    <string name="diagnostic_kernel_version">Версия ядра</string>
+    <string name="diagnostic_app_version">Версия приложения</string>
+    <string name="diagnostic_app_settings">Настройки приложения</string>
+    <string name="diagnostic_command_line">Аргументы командной строки</string>
+    <string name="diagnostic_strategy">Стратегия</string>
+    <string name="diagnostic_vpn_permission">Разрешение VPN</string>
+    <string name="diagnostic_vpn_allowed">выдано</string>
+    <string name="diagnostic_vpn_denied">нет</string>
+    <string name="diagnostic_battery_exclusion">Исключение из оптимизации батареи</string>
+    <string name="diagnostic_test_settings">Настройки теста</string>
+    <string name="test_delay">Задержка</string>
+    <string name="test_requests">Запросов на домен</string>
+    <string name="test_requests_limit">Параллельных запросов</string>
+    <string name="test_timeout">Таймаут запроса</string>
+    <string name="test_settings_sni">SNI для стратегий</string>
+    <string name="test_settings_usercommands">Свои стратегии</string>
+    <string name="domain_lists">Списки доменов</string>
+    <string name="diagnostic_enabled">вкл</string>
+    <string name="diagnostic_disabled">выкл</string>
+    <string name="diagnostic_yes">да</string>
+    <string name="diagnostic_no">нет</string>
+    <string name="diagnostic_available">доступно</string>
+    <string name="diagnostic_unavailable">недоступно</string>
+    <string name="diagnostic_proxy">Прокси</string>
+    <string name="diagnostic_seconds"> с</string>
+</resources>

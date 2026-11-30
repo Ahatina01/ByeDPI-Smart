@@ -1,0 +1,93 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Assemble APKs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.14.3
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Fetch pinned native dependencies
+        shell: bash
+        run: sh scripts/fetch-deps.sh
+
+      - name: Install NDK and CMake
+        shell: bash
+        run: |
+          set -e
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          yes | "$SDKMANAGER" --install "ndk;27.1.12297006" "cmake;3.22.1" > /dev/null
+
+      - name: Run unit and integration tests
+        shell: bash
+        run: gradle :app:testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Build debug and release APKs
+        shell: bash
+        run: gradle :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Upload universal debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-debug-universal
+          path: app/build/outputs/apk/debug/*-universal.apk
+
+      - name: Upload per-ABI debug APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-debug-abi
+          path: |
+            app/build/outputs/apk/debug/*armeabi-v7a*.apk
+            app/build/outputs/apk/debug/*arm64-v8a*.apk
+            app/build/outputs/apk/debug/*x86*.apk
+
+      - name: Upload universal release APK (unsigned)
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-release-universal-unsigned
+          path: app/build/outputs/apk/release/*-universal-unsigned.apk
+
+  wrapper:
+    name: Gradle wrapper bootstrap
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.14.3
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Generate gradle wrapper
+        shell: bash
+        run: gradle wrapper --gradle-version 8.14.3
+
+      - name: Upload gradle wrapper
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-wrapper-jar
+          path: gradle/wrapper/gradle-wrapper.jar

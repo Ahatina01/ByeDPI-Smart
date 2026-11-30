@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+   Backup rules: only application settings (SharedPreferences) and files with
+   network profiles / test results are backed up. No browsing history is
+   stored by the application.
+-->
+<full-backup-content>
+    <include domain="sharedpref" path="." />
+    <include domain="file" path="." />
+</full-backup-content>
