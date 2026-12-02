@@ -36,6 +36,7 @@ data class OptimizerProgress(
     val total: Int = 0,
     val currentCandidate: String = "",
     val consumedBytes: Long = 0,
+    val screened: Int = 0,
 )
 
 /**
@@ -76,7 +77,7 @@ class OptimizerFlow(
         val strategies = candidates.filter { it.kind == CandidateKind.STRATEGY }
 
         // ---- Stage 0: baseline direct access -----------------------------
-        publish(OptimizerProgress(OptimizerStage.BASELINE, total = 1))
+        publish(OptimizerProgress(OptimizerStage.BASELINE, total = 2))
         val direct = candidates.firstOrNull { it.kind == CandidateKind.DIRECT }
         val baselineOk = direct?.let { runBaseline(it) } ?: false
 
@@ -116,6 +117,7 @@ class OptimizerFlow(
             val sample = mediaResult(prober.probe(target, proxy = null, timeoutMs = settings.screenTimeoutMs * 2), target)
             addSample(direct, sample, stageReached = 0)
             if (sample.success) success++
+            publish(OptimizerProgress(OptimizerStage.BASELINE, current = it + 1, total = 2, consumedBytes = budget.consumedBytes))
         }
         return success > 0
     }

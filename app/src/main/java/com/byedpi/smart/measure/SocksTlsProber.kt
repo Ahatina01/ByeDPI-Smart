@@ -185,9 +185,9 @@ class SocksTlsProber(
                     limit = (it.remainingBytes - accountedBytes).coerceIn(0, limit)
                     if (limit == 0L || target.requireVideo && limit < target.maxBodyBytes) return budgetSample()
                 }
-                val bodyStart = System.nanoTime()
                 bodyBytes = readBody(input, limit) { accountedBytes += it }
-                bodyMs = elapsedMs(bodyStart).coerceAtLeast(1)
+                // Include the time to receive the range, even if TLS has already buffered most of it.
+                bodyMs = elapsedMs(ttfbStart).coerceAtLeast(1)
             }
 
             val complete = !target.requireVideo || bodyBytes == target.maxBodyBytes

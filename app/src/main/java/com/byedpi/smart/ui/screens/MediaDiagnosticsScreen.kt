@@ -72,7 +72,8 @@ fun MediaDiagnosticsScreen(viewModel: AppViewModel) {
         "blacklist" -> "com.google.android.youtube" !in apps
         else -> true
     }
-    val tested = optimizer.results.count { it.stageReached > 0 }
+    val tested = if (optimizer.isRunning) optimizer.progress.screened
+    else optimizer.results.count { it.stageReached > 0 }
     val runningVpn = status.first == AppStatus.Running && status.second == Mode.VPN
     val samples = if (runningVpn) health.takeLast(20) else emptyList()
     val observation by produceState(SystemClock.elapsedRealtime() to TunSnapshot(), runningVpn) {
@@ -99,6 +100,7 @@ fun MediaDiagnosticsScreen(viewModel: AppViewModel) {
         appendLine("active_socks_media=$healthState youtube_playback=UNMEASURED quic=UNMEASURED")
         appendLine("active_config_matches_applied_winner=${if (expectedDigest != null && actualDigest != null) expectedDigest == actualDigest else "UNKNOWN"}")
         appendLine("stage=${optimizer.progress.stage} progress=${optimizer.progress.current}/${optimizer.progress.total} tested=$tested")
+        optimizer.outcome?.stopReason?.let { appendLine("optimizer_stop_reason=$it") }
         appendLine("optimizer_result=${when {
             optimizer.failed -> "FAILED"
             optimizer.outcome?.cancelled == true -> "CANCELLED"

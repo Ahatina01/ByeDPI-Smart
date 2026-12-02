@@ -6,6 +6,9 @@ import com.byedpi.smart.data.Mode
 import com.byedpi.smart.services.NativeEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
@@ -63,6 +66,9 @@ class EnginePool(
             try {
                 withContext(Dispatchers.Main.immediate) { engine.start(config) }
                 return block(InetSocketAddress("127.0.0.1", config.port))
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                throw EngineLeaseException("Engine operation timed out on slot $slot", e)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

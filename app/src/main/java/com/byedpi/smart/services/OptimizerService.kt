@@ -51,6 +51,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -79,6 +80,7 @@ class OptimizerService : Service() {
         val at: Long = 0,
         val applyFailed: Boolean = false,
         val appliedConfigDigest: String? = null,
+        val stopReason: String? = null,
     )
 
     data class SavedResults(
@@ -261,7 +263,7 @@ class OptimizerService : Service() {
             val stopWatcher = launch {
                 try {
                     state.first { it.isStopping }
-                    testingJob.cancel()
+                    testingJob.cancel(CancellationException("STOP_REQUESTED"))
                 } catch (_: CancellationException) {
                     // service dying
                 }
@@ -289,7 +291,11 @@ class OptimizerService : Service() {
                     budget = budget,
                     settings = settings,
                     publish = { progress ->
-                        mutableState.update { it.copy(progress = progress) }
+                        mutableState.update { current ->
+                            val screened = if (progress.stage == OptimizerStage.SCREEN) progress.current
+                            else current.progress.screened
+                            current.copy(progress = progress.copy(screened = screened))
+                        }
                         updateNotification()
                     },
                     configFactory = { args, slot ->
@@ -300,14 +306,28 @@ class OptimizerService : Service() {
                 )
                 flow = currentFlow
 
+                var networkCheck: Job? = null
+                fun scheduleNetworkCheck() {
+                    // The callback can initially describe a different default from the app's
+                    // snapshot. Confirm the effective network before cancelling the run.
+                    scope.launch {
+                        if (!testingJob.isActive || networkCheck?.isActive == true) return@launch
+                        networkCheck = launch {
+                            delay(750)
+                            if (activeNetwork() != network) {
+                                testingJob.cancel(CancellationException("NETWORK_CHANGED"))
+                            }
+                        }
+                    }
+                }
                 val callback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && network != null) {
                     object : ConnectivityManager.NetworkCallback() {
                         override fun onAvailable(current: Network) {
-                            if (current != network) testingJob.cancel()
+                            scheduleNetworkCheck()
                         }
 
                         override fun onLost(current: Network) {
-                            if (current == network) testingJob.cancel()
+                            scheduleNetworkCheck()
                         }
                     }.also(connectivity::registerDefaultNetworkCallback)
                 } else null
@@ -315,8 +335,9 @@ class OptimizerService : Service() {
                     currentFlow.run(candidates)
                 } finally {
                     if (callback != null) connectivity.unregisterNetworkCallback(callback)
+                    networkCheck?.cancel()
                 }
-                if (network != activeNetwork()) throw CancellationException("Network changed during optimization")
+                if (network != activeNetwork()) throw CancellationException("NETWORK_CHANGED")
                 handleOutcome(outcome, priors, network)
             } catch (e: CancellationException) {
                 val partial = flow?.partialResults() ?: emptyList()
@@ -325,6 +346,11 @@ class OptimizerService : Service() {
                         cancelled = true,
                         consumedBytes = state.value.progress.consumedBytes,
                         at = System.currentTimeMillis(),
+                        stopReason = when (e.message) {
+                            "STOP_REQUESTED" -> "STOP_REQUESTED"
+                            "NETWORK_CHANGED" -> "NETWORK_CHANGED"
+                            else -> "SERVICE_OR_JOB_CANCELLED"
+                        },
                     )
                     saveResults(this@OptimizerService, SavedResults(partial, outcome))
                     mutableState.value = state.value.copy(results = partial, outcome = outcome)
