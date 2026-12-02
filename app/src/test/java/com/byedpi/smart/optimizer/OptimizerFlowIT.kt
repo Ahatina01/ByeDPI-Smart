@@ -128,7 +128,8 @@ class OptimizerFlowIT {
     /** A - fast and healthy, B - slow but working, C - blocked, D - engine crash. */
     private fun defaultScript(args: String, probeIndex: Int, target: ProbeTarget): ProbeSample =
         when (args) {
-            "direct" -> ProbeSample(success = true, connectMs = 15, tlsMs = 10, ttfbMs = 80)
+            "direct" -> ProbeSample(success = true, connectMs = 15, tlsMs = 10, ttfbMs = 80,
+                bodyBytes = target.maxBodyBytes, bodyMs = 100)
             "A" -> if (target.maxBodyBytes > 0) {
                 ProbeSample(success = true, connectMs = 30, ttfbMs = 150, bodyBytes = 128 * 1024, bodyMs = 400)
             } else {
@@ -242,7 +243,7 @@ class OptimizerFlowIT {
 
     @Test
     fun `budget exhausted before verification cannot produce a winner`() = runBlocking {
-        val budget = TrafficBudget(4_096 + 2_048 + 2 * (2_048 + 128 * 1_024))
+        val budget = TrafficBudget(3 * 16_384 + 2 * (2_048 + 128 * 1_024))
         val flow = OptimizerFlow(
             leaser = FakeLeaser(),
             prober = FakeProber(portToArgs, budget, sampleFor = ::defaultScript),
@@ -281,6 +282,24 @@ class OptimizerFlowIT {
         val result = outcome.results.first { it.candidate.args == "A" }
         assertEquals(3, result.stageReached)
         assertTrue(result.excluded)
+    }
+
+    @Test
+    fun `successful reachability and empty media responses cannot produce a winner`() = runBlocking {
+        val budget = TrafficBudget(15L * 1024 * 1024)
+        val flow = OptimizerFlow(
+            leaser = FakeLeaser(),
+            prober = FakeProber(portToArgs, budget) { _, _, _ ->
+                ProbeSample(success = true, connectMs = 47, ttfbMs = 47)
+            },
+            budget = budget,
+            settings = settings(budget.totalBytes),
+            publish = {},
+            configFactory = ::configFactory,
+        )
+        val result = flow.run(candidates("A"))
+        assertNull(result.winner)
+        assertTrue(result.results.last().errors.contains(ProbeErrorKind.MEDIA_INCOMPLETE))
     }
 
     @Test

@@ -22,6 +22,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.byedpi.smart.R
 import com.byedpi.smart.ui.screens.HomeScreen
+import com.byedpi.smart.ui.screens.MediaDiagnosticsScreen
 import com.byedpi.smart.ui.screens.ProfilesScreen
 import com.byedpi.smart.ui.screens.ResultsScreen
 import com.byedpi.smart.ui.screens.SettingsScreen
@@ -77,8 +78,10 @@ fun AppNav(
             modifier = Modifier.padding(padding),
         ) {
             composable("home") {
-                HomeScreen(viewModel = viewModel, onConnectRequested = onConnectRequested)
+                HomeScreen(viewModel = viewModel, onConnectRequested = onConnectRequested,
+                    onDiagnostics = { navController.navigate("mediaDiagnostics") })
             }
+            composable("mediaDiagnostics") { MediaDiagnosticsScreen(viewModel) }
             composable("stats") {
                 StatsScreen(viewModel = viewModel)
             }

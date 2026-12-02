@@ -8,6 +8,8 @@ enum class ProbeErrorKind {
     CONNECT_TIMEOUT,
     TLS_HANDSHAKE,
     HTTP_ERROR,
+    MEDIA_RESPONSE,
+    MEDIA_INCOMPLETE,
     /** Server/DPI reset the connection after it was established and answered. */
     MID_STREAM_RESET,
     TIMEOUT,
@@ -30,6 +32,7 @@ data class ProbeSample(
     val midStreamError: Boolean = false,
     val errorKind: ProbeErrorKind? = null,
     val httpStatus: Int? = null,
+    val isMedia: Boolean = false,
 ) {
     /** Throughput in kbit/s measured during the body read, if it happened. */
     val kbps: Long?

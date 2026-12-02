@@ -35,6 +35,9 @@ object StatsStore {
         val ok: Boolean,
         val ttfbMs: Long?,
         val kbps: Long? = null,
+        val error: String? = null,
+        val httpStatus: Int? = null,
+        val bodyBytes: Long = 0,
     )
 
     private val gson = Gson()
@@ -52,6 +55,7 @@ object StatsStore {
         private set
 
     fun startSession(rxBytes: Long, txBytes: Long) {
+        clearHealth()
         sessionStart = rxBytes to txBytes
         sessionStartedAt = System.currentTimeMillis()
     }
@@ -59,7 +63,7 @@ object StatsStore {
     fun addHealthSample(entry: HealthEntry) {
         val current = healthState.value.toMutableList()
         current.add(entry)
-        while (current.size > HEALTH_LIMIT) current.removeFirst()
+        while (current.size > HEALTH_LIMIT) current.removeAt(0)
         healthState.value = current
     }
 

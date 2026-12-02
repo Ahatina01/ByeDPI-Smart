@@ -14,6 +14,7 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import com.byedpi.smart.R
 import com.byedpi.smart.adaptive.AutoTuneManager
 import com.byedpi.smart.adaptive.NetType
@@ -22,6 +23,7 @@ import com.byedpi.smart.adaptive.ProfileStore
 import com.byedpi.smart.adaptive.StatsStore
 import com.byedpi.smart.data.START_ACTION
 import com.byedpi.smart.data.STOP_ACTION
+import com.byedpi.smart.data.AppStatus
 import com.byedpi.smart.measure.SocksTlsProber
 import com.byedpi.smart.measure.TrafficBudget
 import com.byedpi.smart.optimizer.CandidateGenerator
@@ -74,6 +76,7 @@ class OptimizerService : Service() {
         val budgetExhausted: Boolean = false,
         val consumedBytes: Long = 0,
         val at: Long = 0,
+        val applyFailed: Boolean = false,
     )
 
     data class SavedResults(
@@ -94,7 +97,7 @@ class OptimizerService : Service() {
     companion object {
         private const val TAG = "OptimizerService"
         private const val CHANNEL = "Optimizer"
-        private const val RESULTS_FILE = "optimizer_results.json"
+        private const val RESULTS_FILE = "optimizer_media_results.json"
         private const val NOTIFICATION_ID = 4
 
         private val mutableState = MutableStateFlow(State())
@@ -377,8 +380,39 @@ class OptimizerService : Service() {
             (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || network != null && network == activeNetwork())
         ) {
             val oldArgs = prefs.getString("byedpi_cmd_args", null)
+            val oldCmdMode = prefs.getBoolean("byedpi_enable_cmd_settings", false)
+            val (oldStatus, mode) = appStatus
+            AutoTuneManager.applyConfiguration(this@OptimizerService, winner.candidate.args, restartIfRunning = false)
 
-            AutoTuneManager.applyConfiguration(this@OptimizerService, winner.candidate.args)
+            if (oldStatus == AppStatus.Running) {
+                val ready = ServiceManager.restartAndWait(this@OptimizerService, mode)
+                val valid = try {
+                    if (ready) {
+                        val configuration = NativeEngine.configuration(this@OptimizerService)
+                        AutoTuneManager.quickValidate(configuration.host, configuration.port.toString(), attempts = 1)?.success
+                    } else false
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Active engine media validation failed", e)
+                    false
+                }
+                if (valid != true) {
+                    if (prefs.getString("byedpi_cmd_args", null) == winner.candidate.args) {
+                        prefs.edit(commit = true) {
+                            putString("byedpi_cmd_args", oldArgs)
+                            putBoolean("byedpi_enable_cmd_settings", oldCmdMode)
+                        }
+                        if (ready && appStatus.first == AppStatus.Running) {
+                            ServiceManager.restartAndWait(this@OptimizerService, mode)
+                        }
+                    }
+                    val reverted = outcomeInfo.copy(applyFailed = true)
+                    saveResults(this@OptimizerService, SavedResults(outcome.results, reverted))
+                    mutableState.update { it.copy(outcome = reverted) }
+                    return@withContext
+                }
+            }
 
             NetworkMonitor.refresh(this@OptimizerService)
             val info = NetworkMonitor.current(this@OptimizerService)

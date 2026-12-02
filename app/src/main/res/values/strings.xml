@@ -48,7 +48,10 @@
     <string name="metric_latency">Latency</string>
     <string name="metric_speed">Speed</string>
     <string name="metric_stability">Stability</string>
-    <string name="metric_youtube">YouTube</string>
+    <string name="metric_youtube">YouTube test video</string>
+    <string name="media_diagnostics_export">Share anonymous diagnostics</string>
+    <string name="media_apply_failed">The active engine failed the video test. Previous settings restored.</string>
+    <string name="media_diagnostics_hint">Connect the VPN, run optimization and try playing a video in YouTube. Share this report if playback fails. The probe measures a sample video through SOCKS over TCP.</string>
     <string name="youtube_ok">available</string>
     <string name="youtube_fail">blocked</string>
     <string name="youtube_unknown">unknown</string>
@@ -57,7 +60,7 @@
     <string name="metric_mbps">%1$.1f Mbps</string>
     <string name="metric_percent">%1$d%%</string>
     <string name="error_vpn_permission">VPN permission denied</string>
-    <string name="baseline_direct_ok">YouTube is reachable without a bypass</string>
+    <string name="baseline_direct_ok">A test video segment was downloaded using the direct probe</string>
 
     <!-- Optimizer progress -->
     <string name="optimizer_channel_name">Optimization</string>
@@ -72,7 +75,7 @@
     <string name="optimizer_cancelled">Optimization cancelled</string>
     <string name="optimizer_failed">Optimization failed</string>
     <string name="optimizer_no_candidate">No working configuration found</string>
-    <string name="optimizer_applied">Applied: %1$s</string>
+    <string name="optimizer_applied">Passed video download checks: %1$s</string>
     <string name="optimizer_budget_exhausted">Traffic budget exhausted, picking the best of tested</string>
 
     <!-- Results -->

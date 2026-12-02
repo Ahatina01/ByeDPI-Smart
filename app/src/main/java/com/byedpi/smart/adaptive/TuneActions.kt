@@ -15,4 +15,7 @@ object TuneActions {
     const val EXTRA_KBPS = "kbps"
     const val EXTRA_AT = "at"
     const val EXTRA_REASON = "reason"
+    const val EXTRA_ERROR = "error"
+    const val EXTRA_HTTP_STATUS = "http_status"
+    const val EXTRA_BODY_BYTES = "body_bytes"
 }

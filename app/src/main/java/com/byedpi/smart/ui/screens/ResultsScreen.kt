@@ -102,7 +102,9 @@ fun ResultsScreen(viewModel: AppViewModel) {
                             Text(
                                 text = stringResource(
                                     R.string.results_success_rate,
-                                ) + " " + "${(result.metrics.successRate * 100).toInt()}%",
+                                ) + " " + result.samples.filter { it.isMedia }.let { media ->
+                                    if (media.isEmpty()) "—" else "${media.count { it.success }}/${media.size}"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             Text(
@@ -126,8 +128,14 @@ fun ResultsScreen(viewModel: AppViewModel) {
                                 color = MaterialTheme.colorScheme.error,
                             )
                         }
+                        if (result.errors.isNotEmpty()) {
+                            Text(result.errors.joinToString { it.name }, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error)
+                        }
 
-                        if (result.candidate.kind != CandidateKind.DIRECT && result.score != null) {
+                        if (result.candidate.kind != CandidateKind.DIRECT && result.stageReached == 3 && result.score != null &&
+                            result.samples.count { it.isMedia && it.success } >= 2
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End,

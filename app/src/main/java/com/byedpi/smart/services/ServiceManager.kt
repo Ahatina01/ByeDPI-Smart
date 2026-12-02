@@ -69,12 +69,16 @@ object ServiceManager {
     }
 
     fun restart(context: Context, mode: Mode) {
+        scope.launch { restartAndWait(context, mode) }
+    }
+
+    suspend fun restartAndWait(context: Context, mode: Mode): Boolean {
         val app = context.applicationContext as Application
         val command = commands.incrementAndGet()
-        scope.launch {
+        return withContext(Dispatchers.Main.immediate) {
             restore(app)
             session?.let { stopSession(it) }
-            if (commands.get() == command) startSession(app, mode, command)
+            commands.get() == command && startSession(app, mode, command)
         }
     }
 

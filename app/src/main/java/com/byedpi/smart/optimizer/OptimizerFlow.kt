@@ -42,7 +42,7 @@ data class OptimizerProgress(
  * The staged optimization pipeline (docs/ALGORITHM.md):
  *
  *  Stage 0  baseline: direct probes without any bypass
- *  Stage 1  screen:   every strategy candidate gets one reach probe
+ *  Stage 1  screen:   every strategy candidate gets one short media probe
  *           (parallel over the engine leaser)
  *  Stage 2  metrics:  top-K by TTFB get several rounds of reach + throughput
  *  Stage 3  verify:   top-N by score get extra rounds to exclude flukes
@@ -112,7 +112,8 @@ class OptimizerFlow(
     private suspend fun runBaseline(direct: Candidate): Boolean {
         var success = 0
         repeat(2) {
-            val sample = prober.probe(settings.reachTarget, proxy = null, timeoutMs = settings.screenTimeoutMs)
+            val target = ProbeTarget.throughput(16 * 1024)
+            val sample = mediaResult(prober.probe(target, proxy = null, timeoutMs = settings.screenTimeoutMs * 2), target)
             addSample(direct, sample, stageReached = 0)
             if (sample.success) success++
         }
@@ -136,8 +137,13 @@ class OptimizerFlow(
                             budgetExhausted = true
                             break
                         }
-                        val sample = probeThroughEngine(candidate) { endpoint ->
-                            prober.probe(settings.reachTarget, endpoint, settings.screenTimeoutMs)
+                        val target = ProbeTarget.throughput(16 * 1024)
+                        val sample = mediaResult(probeThroughEngine(candidate) { endpoint ->
+                            prober.probe(target, endpoint, settings.screenTimeoutMs * 2)
+                        }, target).copy(isMedia = false)
+                        if (sample.errorKind == ProbeErrorKind.BUDGET_EXCEEDED) {
+                            budgetExhausted = true
+                            break
                         }
                         addSample(candidate, sample, stageReached = 1)
                         if (sample.success) pass[candidate.id] = sample
@@ -148,7 +154,9 @@ class OptimizerFlow(
 
             pass.entries
                 .map { (id, sample) -> strategies.first { it.id == id } to sample }
-                .sortedWith(compareBy({ it.second.ttfbMs ?: Long.MAX_VALUE }, { it.first.id }))
+                .sortedWith(compareByDescending<Pair<Candidate, ProbeSample>> { it.second.kbps ?: 0 }
+                    .thenBy { it.second.ttfbMs ?: Long.MAX_VALUE }
+                    .thenBy { it.first.id })
                 .take(settings.topMetrics)
         }
 
@@ -162,7 +170,7 @@ class OptimizerFlow(
             if (!(0 until settings.metricsRounds).all { probeRound(candidate) }) break
             stages[candidate.id] = 2
             val metrics = MetricsAggregator.aggregate(samplesOf(candidate))
-            val score = ScoreModel.score(metrics)
+            val score = mediaScore(samplesOf(candidate), metrics)
             if (score != null) {
                 scored.add(
                     CandidateResult(
@@ -200,10 +208,10 @@ class OptimizerFlow(
             val verificationMetrics = MetricsAggregator.aggregate(samples.drop(sampleCountBeforeVerification))
             val metrics = MetricsAggregator.aggregate(samples)
             stages[candidate.id] = 3
-            if (ScoreModel.passesGates(verificationMetrics)) {
+            if (mediaScore(samples.drop(sampleCountBeforeVerification), verificationMetrics) != null) {
                 verified.add(result.copy(
                     metrics = metrics,
-                    score = ScoreModel.score(metrics),
+                    score = mediaScore(samples, metrics),
                     stageReached = 3,
                     samples = samples,
                 ))
@@ -246,8 +254,17 @@ class OptimizerFlow(
             budgetExhausted = true
             return false
         }
-        addSample(candidate, download, stageReached = 2)
+        addSample(candidate, mediaResult(download, throughput), stageReached = 2)
         return true
+    }
+
+    private fun mediaResult(download: ProbeSample, target: ProbeTarget): ProbeSample {
+        val mediaOk = download.success && download.bodyBytes >= target.maxBodyBytes && (download.kbps ?: 0) > 0
+        return download.copy(
+            success = mediaOk,
+            errorKind = if (mediaOk) null else download.errorKind ?: ProbeErrorKind.MEDIA_INCOMPLETE,
+            isMedia = true,
+        )
     }
 
     private suspend fun probeThroughEngine(
@@ -267,6 +284,13 @@ class OptimizerFlow(
 
     private fun samplesOf(candidate: Candidate): List<ProbeSample> =
         samples[candidate.id]?.toList() ?: emptyList()
+
+    private fun mediaScore(samples: List<ProbeSample>, metrics: CandidateMetrics): Int? {
+        val media = samples.filter { it.isMedia }
+        val successful = media.count { it.success }
+        if (successful < 2 || successful * 3 < media.size * 2) return null
+        return ScoreModel.score(metrics)
+    }
 
     private fun addSample(candidate: Candidate, sample: ProbeSample, stageReached: Int) {
         samples.getOrPut(candidate.id) { mutableListOf() }.add(sample)
@@ -296,7 +320,7 @@ class OptimizerFlow(
             val list = samplesOf(candidate)
             val metrics = MetricsAggregator.aggregate(list)
             val stage = stages[candidate.id] ?: 0
-            val score = if (stage >= 2 && candidate.id !in verificationFailures) ScoreModel.score(metrics) else null
+            val score = if (stage >= 2 && candidate.id !in verificationFailures) mediaScore(list, metrics) else null
             CandidateResult(
                 candidate = candidate,
                 metrics = metrics,
@@ -305,6 +329,7 @@ class OptimizerFlow(
                 stageReached = stage,
                 engineFailed = candidate.id in engineFailures,
                 errors = list.mapNotNull { it.errorKind }.distinct(),
+                samples = list,
             )
         }.sortedByDescending { it.score ?: -1 }
 

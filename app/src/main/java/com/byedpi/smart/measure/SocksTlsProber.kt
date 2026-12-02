@@ -9,6 +9,7 @@ import java.io.InputStream
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.Socket
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -37,14 +38,31 @@ class SocksTlsProber(
         proxy: InetSocketAddress?,
         timeoutMs: Long,
     ): ProbeSample = withTimeoutOrNull(timeoutMs) {
+        var current = target
+        repeat(4) { hop ->
+            val redirect = AtomicReference<ProbeTarget>()
+            val sample = probeOnce(current, proxy, timeoutMs, redirect)
+            current = redirect.get() ?: return@withTimeoutOrNull sample
+            if (hop == 3) return@withTimeoutOrNull failedSample(ProbeErrorKind.MEDIA_RESPONSE)
+        }
+        failedSample(ProbeErrorKind.MEDIA_RESPONSE)
+    } ?: failedSample(ProbeErrorKind.TIMEOUT)
+
+    private suspend fun probeOnce(
+        target: ProbeTarget,
+        proxy: InetSocketAddress?,
+        timeoutMs: Long,
+        redirect: AtomicReference<ProbeTarget>,
+    ): ProbeSample =
         suspendCancellableCoroutine { continuation ->
             val socket = if (proxy == null) Socket() else Socket(Proxy(Proxy.Type.SOCKS, proxy))
             continuation.invokeOnCancellation { closeSocket(socket) }
             Dispatchers.IO.dispatch(continuation.context, Runnable {
-                continuation.resumeWith(runCatching { measure(target, proxy, timeoutMs, socket, continuation.context) })
+                continuation.resumeWith(runCatching {
+                    measure(target, proxy, timeoutMs, socket, continuation.context, redirect)
+                })
             })
         }
-    } ?: failedSample(ProbeErrorKind.TIMEOUT)
 
     private fun measure(
         target: ProbeTarget,
@@ -52,6 +70,7 @@ class SocksTlsProber(
         timeoutMs: Long,
         raw: Socket,
         coroutineContext: CoroutineContext,
+        redirect: AtomicReference<ProbeTarget>,
     ): ProbeSample {
         var tls: SSLSocket? = null
         var phase = ErrorClassifier.Phase.CONNECT
@@ -99,6 +118,7 @@ class SocksTlsProber(
                 append("Host: ").append(target.host).append("\r\n")
                 append("User-Agent: ByeDPISmart/1.0\r\n")
                 append("Accept: */*\r\n")
+                if (target.requireVideo) append("Range: bytes=0-").append(target.maxBodyBytes - 1).append("\r\n")
                 append("Connection: close\r\n")
                 append("\r\n")
             }
@@ -111,7 +131,7 @@ class SocksTlsProber(
             val firstByte = input.read()
             val ttfbMs = elapsedMs(ttfbStart)
             if (firstByte != -1) accountedBytes++
-            val status = readStatusLine(input, firstByte) { accountedBytes++ } ?: return ProbeSample(
+            val response = readHeaders(input, firstByte) { accountedBytes++ } ?: return ProbeSample(
                 success = false,
                 connectMs = connectMs,
                 tlsMs = tlsMs,
@@ -120,7 +140,17 @@ class SocksTlsProber(
 
             coroutineContext.ensureActive()
 
+            val status = response.first
+            val headers = response.second
+            if (status in setOf(301, 302, 303, 307, 308) && target.requireVideo) {
+                redirect.set(headers["location"]?.let(target::mediaRedirect))
+                return ProbeSample(false, httpStatus = status, errorKind = ProbeErrorKind.MEDIA_RESPONSE)
+            }
             val statusOk = status in target.expectStatus
+            if (target.requireVideo && !target.acceptsMediaResponse(status, headers)) {
+                return ProbeSample(false, connectMs, tlsMs, ttfbMs, httpStatus = status,
+                errorKind = ProbeErrorKind.MEDIA_RESPONSE)
+            }
 
             // 4. body
             phase = ErrorClassifier.Phase.BODY
@@ -130,21 +160,27 @@ class SocksTlsProber(
                 var limit = target.maxBodyBytes
                 budget?.let {
                     limit = (it.remainingBytes - accountedBytes).coerceIn(0, limit)
-                    if (limit == 0L) return budgetSample()
+                    if (limit == 0L || target.requireVideo && limit < target.maxBodyBytes) return budgetSample()
                 }
                 val bodyStart = System.nanoTime()
                 bodyBytes = readBody(input, limit) { accountedBytes += it }
-                bodyMs = elapsedMs(bodyStart)
+                bodyMs = elapsedMs(bodyStart).coerceAtLeast(1)
             }
 
+            val complete = !target.requireVideo || bodyBytes == target.maxBodyBytes
             ProbeSample(
-                success = statusOk,
+                success = statusOk && complete,
                 connectMs = connectMs,
                 tlsMs = tlsMs,
                 ttfbMs = ttfbMs,
                 bodyBytes = bodyBytes,
                 bodyMs = bodyMs,
-                errorKind = if (statusOk) null else ProbeErrorKind.HTTP_ERROR,
+                midStreamError = !complete,
+                errorKind = when {
+                    !statusOk -> ProbeErrorKind.HTTP_ERROR
+                    !complete -> ProbeErrorKind.MEDIA_INCOMPLETE
+                    else -> null
+                },
                 httpStatus = status,
             )
         } catch (e: javax.net.ssl.SSLException) {
@@ -184,7 +220,7 @@ class SocksTlsProber(
     )
 
     /** Reads a complete HTTP header. Oversized or truncated headers fail the probe. */
-    private fun readStatusLine(input: InputStream, firstByte: Int, onRead: () -> Unit): Int? {
+    private fun readHeaders(input: InputStream, firstByte: Int, onRead: () -> Unit): Pair<Int, Map<String, String>>? {
         if (firstByte == -1) return null
         val buf = StringBuilder()
         buf.append(firstByte.toChar())
@@ -194,8 +230,14 @@ class SocksTlsProber(
             onRead()
             buf.append(b.toChar())
             if (buf.endsWith("\r\n\r\n")) {
-                val firstLine = buf.substring(0, buf.indexOf("\r\n"))
-                return STATUS_LINE.find(firstLine)?.groupValues?.get(1)?.toIntOrNull()
+                val lines = buf.toString().split("\r\n")
+                val status = STATUS_LINE.find(lines.first())?.groupValues?.get(1)?.toIntOrNull() ?: return null
+                val headers = lines.drop(1).mapNotNull { line ->
+                    val colon = line.indexOf(':')
+                    if (colon <= 0) null
+                    else line.substring(0, colon).lowercase(java.util.Locale.ROOT) to line.substring(colon + 1).trim()
+                }.toMap()
+                return status to headers
             }
         }
         return null

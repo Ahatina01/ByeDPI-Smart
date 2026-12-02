@@ -35,6 +35,7 @@ import com.byedpi.smart.ui.MetricCard
 fun HomeScreen(
     viewModel: AppViewModel,
     onConnectRequested: () -> Unit,
+    onDiagnostics: () -> Unit,
 ) {
     val status by viewModel.status.collectAsState()
     val optimizer by viewModel.optimizer.collectAsState()
@@ -51,8 +52,8 @@ fun HomeScreen(
     val latency = okSamples.mapNotNull { it.ttfbMs }.sorted().let {
         if (it.isEmpty()) null else it[it.size / 2]
     }
-    val stability = if (recent.isEmpty()) null else recent.count { it.ok } * 100 / recent.size
-    val speed = recent.lastOrNull { it.kbps != null }?.kbps
+    val stability = if (recent.size < 5) null else recent.count { it.ok } * 100 / recent.size
+    val speed = recent.lastOrNull()?.kbps
     val youtubeOk = recent.lastOrNull()?.ok
 
     Column(
@@ -192,17 +193,24 @@ fun HomeScreen(
             }
         }
 
+        OutlinedButton(onClick = onDiagnostics) {
+            Text(stringResource(R.string.settings_category_diagnostics))
+        }
+
         // Outcome notes
         optimizer.outcome?.let { outcome ->
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     when {
                         outcome.cancelled -> Text(stringResource(R.string.optimizer_cancelled))
+                        outcome.applyFailed -> Text(stringResource(R.string.media_apply_failed))
                         outcome.winnerDisplayName != null -> Text(
                             stringResource(R.string.optimizer_applied, outcome.winnerDisplayName ?: ""),
                         )
-                        outcome.baselineDirectOk -> Text(stringResource(R.string.baseline_direct_ok))
                         else -> Text(stringResource(R.string.optimizer_no_candidate))
+                    }
+                    if (outcome.baselineDirectOk && outcome.winnerDisplayName == null && !outcome.cancelled) {
+                        Text(stringResource(R.string.baseline_direct_ok))
                     }
                     if (outcome.budgetExhausted) {
                         Text(

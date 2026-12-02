@@ -4,6 +4,8 @@ import android.content.ComponentName
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.byedpi.smart.optimizer.EnginePool
+import com.byedpi.smart.measure.ProbeTarget
+import com.byedpi.smart.measure.SocksTlsProber
 import com.byedpi.smart.ui.ToggleActivity
 import com.byedpi.smart.utility.testConfiguration
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +14,7 @@ import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.net.ServerSocket
@@ -65,5 +68,19 @@ class SmokeInstrumentedTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun nativeWorkerDownloadsVideoRangeWhenNetworkTestEnabled() = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("mediaNetworkTest") == "true")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val port = ServerSocket(0).use { it.localPort }
+        val pool = EnginePool(context, workerCount = 1, basePort = port)
+        val target = ProbeTarget.throughput(32 * 1024)
+        val sample = pool.withEngine({ slot -> testConfiguration(context, "", "127.0.0.1", pool.basePortFor(slot)) }) {
+            SocksTlsProber().probe(target, it, 15_000)
+        }
+        assertTrue("media result: ${sample.errorKind}, HTTP ${sample.httpStatus}", sample.success)
+        assertEquals(target.maxBodyBytes, sample.bodyBytes)
     }
 }

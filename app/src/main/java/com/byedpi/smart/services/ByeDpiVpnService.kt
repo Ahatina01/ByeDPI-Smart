@@ -146,16 +146,19 @@ class ByeDpiVpnService : VpnService() {
             }
 
             "whitelist" -> {
-                for (packageName in configuration.apps) {
+                var accepted = 0
+                for (packageName in configuration.apps.distinct().filterNot { it == this.packageName }) {
                     try {
                         builder.addAllowedApplication(packageName)
-                    } catch (e: Exception) {
+                        accepted++
+                    } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
                         Log.e(TAG, "Failed to add application $packageName to the whitelist", e)
                     }
                 }
+                check(accepted > 0) { "VPN allowlist has no installed applications" }
             }
 
-            "disable" -> {
+            else -> {
                 builder.addDisallowedApplication(applicationContext.packageName)
             }
         }

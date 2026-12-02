@@ -6,6 +6,8 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import com.byedpi.smart.measure.ProbeTarget
+import com.byedpi.smart.measure.ProbeErrorKind
+import com.byedpi.smart.measure.ProbeSample
 import com.byedpi.smart.measure.SocksTlsProber
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -49,8 +51,7 @@ object HealthMonitor {
 
     private const val PROBE_TIMEOUT_MS = 5_000L
     private const val MAX_DEFERRAL_MS = 10 * 60_000L
-    private const val THROUGHPUT_EVERY_N = 10
-    private const val THROUGHPUT_SAMPLE_BYTES = 128L * 1024
+    private const val MEDIA_SAMPLE_BYTES = 16L * 1024
 
     private var scope: CoroutineScope? = null
     private var startedAt: Long = 0L
@@ -87,9 +88,9 @@ object HealthMonitor {
     val isRunning: Boolean get() = scope?.isActive == true
 
     private suspend fun loop(app: Context, proxy: InetSocketAddress) {
-        val target = ProbeTarget.primaryReach()
+        val target = ProbeTarget.throughput(MEDIA_SAMPLE_BYTES)
         var deferredSince: Long? = null
-        var sampleIndex = 0
+
 
         while (true) {
             val sample = try {
@@ -97,36 +98,17 @@ object HealthMonitor {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                null
-            }
-
-            if (sample == null) {
-                delay(NORMAL_INTERVAL_MS)
-                continue
-            }
-
-            // Throughput sample roughly every 5 minutes (~128 KB).
-            var kbps: Long = -1
-            if (sample.success && ++sampleIndex % THROUGHPUT_EVERY_N == 0) {
-                try {
-                    val throughput = prober.probe(
-                        ProbeTarget.throughput(THROUGHPUT_SAMPLE_BYTES),
-                        proxy,
-                        PROBE_TIMEOUT_MS * 2,
-                    )
-                    throughput.kbps?.let { kbps = it }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // throughput sample is best-effort
-                }
+                ProbeSample(success = false, errorKind = ProbeErrorKind.UNKNOWN)
             }
 
             app.sendBroadcast(
                 Intent(TuneActions.HEALTH_SAMPLE_ACTION).setPackage(app.packageName)
                     .putExtra(TuneActions.EXTRA_OK, sample.success)
                     .putExtra(TuneActions.EXTRA_TTFB, sample.ttfbMs?.toInt() ?: -1)
-                    .putExtra(TuneActions.EXTRA_KBPS, kbps)
+                    .putExtra(TuneActions.EXTRA_KBPS, sample.kbps?.takeIf { sample.success } ?: -1L)
+                    .putExtra(TuneActions.EXTRA_ERROR, sample.errorKind?.name)
+                    .putExtra(TuneActions.EXTRA_HTTP_STATUS, sample.httpStatus ?: -1)
+                    .putExtra(TuneActions.EXTRA_BODY_BYTES, sample.bodyBytes)
                     .putExtra(TuneActions.EXTRA_AT, System.currentTimeMillis())
             )
 

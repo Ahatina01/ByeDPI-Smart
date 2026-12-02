@@ -27,9 +27,8 @@ import java.net.Socket
 
 /**
  * Main-process orchestrator of the automatic mode:
- *  - on VPN start: apply the saved profile, validate it quickly, fall back
- *    to history entries when it stopped working, re-optimize as last resort;
- *  - on degradation (TuneReceiver): the same fallback chain;
+ *  - on VPN start: validate the running configuration against the matching profile;
+ *  - on degradation (TuneReceiver): repeat media optimization on the current network;
  *  - cooldown with exponential backoff guards against too frequent
  *    automatic optimization; battery guard skips it on low charge.
  */
@@ -72,6 +71,9 @@ object AutoTuneManager {
                         ok = ok,
                         ttfbMs = if (ttfb > 0) ttfb.toLong() else null,
                         kbps = if (kbps > 0) kbps else null,
+                        error = intent.getStringExtra(TuneActions.EXTRA_ERROR),
+                        httpStatus = intent.getIntExtra(TuneActions.EXTRA_HTTP_STATUS, -1).takeIf { it > 0 },
+                        bodyBytes = intent.getLongExtra(TuneActions.EXTRA_BODY_BYTES, 0),
                     )
                 )
             }
@@ -98,66 +100,29 @@ object AutoTuneManager {
         val profile = ProfileStore.get(key)
         val (ip, port) = prefs.getProxyIpAndPort()
 
-        if (profile?.currentArgs != null) {
+        if (OptimizerService.isRunning) return
+        val activeArgs = prefs.getString("byedpi_cmd_args", null)
+        if (profile?.currentArgs != null &&
+            prefs.getBoolean("byedpi_enable_cmd_settings", false) && profile.currentArgs == activeArgs
+        ) {
             val sample = quickValidate(ip, port)
             if (sample?.success == true) {
                 ProfileStore.noteVerified(app, key, ok = true, now = System.currentTimeMillis())
                 return
             }
-            Log.i(TAG, "Saved configuration failed validation, trying fallback")
-
-            for (entry in profile.history.sortedByDescending { it.score }.take(2)) {
-                if (entry.args == profile.currentArgs) continue
-                applyConfiguration(app, entry.args)
-                val check = quickValidate(ip, port)
-                if (check?.success == true) {
-                    val now = System.currentTimeMillis()
-                    ProfileStore.recordSwitch(app, info, entry.args, entry.score, now)
-                    StatsStore.addSwitch(
-                        app,
-                        StatsStore.SwitchEntry(now, "startup-fallback", profile.currentArgs, entry.args, entry.score),
-                    )
-                    return
-                }
-            }
-
-            maybeOptimize(app, reason = "validation-failed")
+            maybeOptimize(app, reason = "media-validation-failed")
         } else if (prefs.getBoolean("auto_optimize_on_connect", true)) {
-            maybeOptimize(app, reason = "no-profile")
+            maybeOptimize(app, reason = "no-matching-profile")
         }
     }
 
-    /** Called from TuneReceiver when the health monitor detected degradation. */
-    suspend fun handleDegradation(context: Context, reason: String) {
-        val app = context.applicationContext
-        val prefs = app.getPreferences()
-        if (!autoEnabled(prefs)) return
-
-        ProfileStore.ensureLoaded(app)
-        NetworkMonitor.refresh(app)
-        val info = NetworkMonitor.current(app) ?: return
-        val key = info.profileKey
-        val profile = ProfileStore.get(key)
-        val (ip, port) = prefs.getProxyIpAndPort()
-
-        for (entry in (profile?.history ?: emptyList()).sortedByDescending { it.score }.take(2)) {
-            if (entry.args == profile?.currentArgs) continue
-            applyConfiguration(app, entry.args)
-            val check = quickValidate(ip, port)
-            if (check?.success == true) {
-                val now = System.currentTimeMillis()
-                ProfileStore.recordSwitch(app, info, entry.args, entry.score, now)
-                StatsStore.addSwitch(
-                    app,
-                    StatsStore.SwitchEntry(now, reason, profile?.currentArgs, entry.args, entry.score),
-                )
-                return
-            }
+    /** Re-test on the current network before switching to another configuration. */
+    fun handleDegradation(context: Context, reason: String) {
+        ServiceManager.refresh(context)
+        if (appStatus.first == AppStatus.Running && !OptimizerService.isRunning) {
+            maybeOptimize(context, reason = reason)
         }
-
-        maybeOptimize(app, reason = reason)
     }
-
     /** Starts an optimization run respecting cooldown/battery; true when scheduled. */
     fun maybeOptimize(context: Context, reason: String, userInitiated: Boolean = false): Boolean {
         val app = context.applicationContext
@@ -218,7 +183,7 @@ object AutoTuneManager {
      * Waits until the local proxy port answers, then performs one reach
      * probe through the active tunnel.
      */
-    private suspend fun quickValidate(
+    internal suspend fun quickValidate(
         ip: String,
         port: String,
         attempts: Int = 6,
@@ -232,7 +197,7 @@ object AutoTuneManager {
         }
         for (attempt in 0 until attempts) {
             if (withContext(Dispatchers.IO) { isProxyUp(host, portNumber) }) {
-                return prober.probe(ProbeTarget.primaryReach(), InetSocketAddress(host, portNumber), 5_000)
+                return prober.probe(ProbeTarget.throughput(32 * 1024), InetSocketAddress(host, portNumber), 10_000)
             }
             if (attempt < attempts - 1) delay(delayMs)
         }

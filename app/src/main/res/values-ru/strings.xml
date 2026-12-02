@@ -48,7 +48,10 @@
     <string name="metric_latency">Задержка</string>
     <string name="metric_speed">Скорость</string>
     <string name="metric_stability">Стабильность</string>
-    <string name="metric_youtube">YouTube</string>
+    <string name="metric_youtube">Тестовое видео YouTube</string>
+    <string name="media_diagnostics_export">Поделиться обезличенным отчётом</string>
+    <string name="media_apply_failed">Активный движок не прошёл проверку видео. Возвращены прежние настройки.</string>
+    <string name="media_diagnostics_hint">Подключите VPN, запустите подбор и попробуйте воспроизвести видео в YouTube. Если видео не запускается, отправьте этот отчёт. Проба загружает фрагмент тестового видео через SOCKS по TCP.</string>
     <string name="youtube_ok">доступен</string>
     <string name="youtube_fail">заблокирован</string>
     <string name="youtube_unknown">неизвестно</string>
@@ -57,7 +60,7 @@
     <string name="metric_mbps">%1$.1f Мбит/с</string>
     <string name="metric_percent">%1$d%%</string>
     <string name="error_vpn_permission">Нет разрешения на VPN</string>
-    <string name="baseline_direct_ok">YouTube доступен напрямую, без обхода</string>
+    <string name="baseline_direct_ok">Прямая проба скачала фрагмент тестового видео</string>
 
     <!-- Optimizer progress -->
     <string name="optimizer_channel_name">Оптимизация</string>
@@ -72,7 +75,7 @@
     <string name="optimizer_cancelled">Оптимизация отменена</string>
     <string name="optimizer_failed">Оптимизация завершилась с ошибкой</string>
     <string name="optimizer_no_candidate">Рабочая конфигурация не найдена</string>
-    <string name="optimizer_applied">Применено: %1$s</string>
+    <string name="optimizer_applied">Проверена загрузка видео: %1$s</string>
     <string name="optimizer_budget_exhausted">Бюджет трафика исчерпан, выбираем лучшую из проверенных</string>
 
     <!-- Results -->
