@@ -32,6 +32,7 @@ import kotlin.concurrent.thread
 internal class NativeSession(
     private val service: Service,
     private val createTunnel: ((Configuration) -> ParcelFileDescriptor)? = null,
+    private val onReady: (Configuration) -> Unit = {},
 ) {
     companion object {
         private const val TAG = "NativeSession"
@@ -222,6 +223,7 @@ internal class NativeSession(
                     delay(100)
                 }
                 if (state != EngineProtocol.STATE_STOPPING) {
+                    onReady(config)
                     state = EngineProtocol.STATE_RUNNING
                     reply(EngineProtocol.STARTED)
                 }

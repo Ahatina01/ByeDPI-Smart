@@ -4,7 +4,10 @@ import android.content.Context
 import com.byedpi.smart.data.Configuration
 import com.byedpi.smart.data.Mode
 import com.byedpi.smart.services.NativeEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
 
 class EngineLeaseException(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -58,7 +61,7 @@ class EnginePool(
                 workerIndex = slot + 1,
             )
             try {
-                engine.start(config)
+                withContext(Dispatchers.Main.immediate) { engine.start(config) }
                 return block(InetSocketAddress("127.0.0.1", config.port))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -67,7 +70,7 @@ class EnginePool(
             } finally {
                 // Exactly one stop attempt per lease (start failure, probe
                 // failure, cancellation and normal completion).
-                stopQuietly(engine)
+                withContext(Dispatchers.Main.immediate + NonCancellable) { stopQuietly(engine) }
             }
         } finally {
             slots.trySend(slot)

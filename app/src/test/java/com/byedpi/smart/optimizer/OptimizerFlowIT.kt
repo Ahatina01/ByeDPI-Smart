@@ -241,6 +241,49 @@ class OptimizerFlowIT {
     }
 
     @Test
+    fun `budget exhausted before verification cannot produce a winner`() = runBlocking {
+        val budget = TrafficBudget(4_096 + 2_048 + 2 * (2_048 + 128 * 1_024))
+        val flow = OptimizerFlow(
+            leaser = FakeLeaser(),
+            prober = FakeProber(portToArgs, budget, sampleFor = ::defaultScript),
+            budget = budget,
+            settings = settings(budget.totalBytes),
+            publish = {},
+            configFactory = ::configFactory,
+        )
+
+        val outcome = flow.run(candidates("A"))
+
+        assertTrue(outcome.budgetExhausted)
+        assertNull(outcome.winner)
+        assertEquals(2, outcome.results.first { it.candidate.args == "A" }.stageReached)
+    }
+
+    @Test
+    fun `good metrics cannot hide a total failure during verification`() = runBlocking {
+        val budget = TrafficBudget(15L * 1024 * 1024)
+        val prober = FakeProber(portToArgs, budget) { args, index, target ->
+            if (args == "A" && index > 5) ProbeSample(success = false, errorKind = ProbeErrorKind.CONNECT_TIMEOUT)
+            else defaultScript(args, index, target)
+        }
+        val flow = OptimizerFlow(
+            leaser = FakeLeaser(),
+            prober = prober,
+            budget = budget,
+            settings = settings(budget.totalBytes),
+            publish = {},
+            configFactory = ::configFactory,
+        )
+
+        val outcome = flow.run(candidates("A"))
+
+        assertNull(outcome.winner)
+        val result = outcome.results.first { it.candidate.args == "A" }
+        assertEquals(3, result.stageReached)
+        assertTrue(result.excluded)
+    }
+
+    @Test
     fun `cancellation releases every engine lease`() {
         val gate = CompletableDeferred<Unit>()
         val leaser = FakeLeaser(gateArgs = "A", gate = gate)

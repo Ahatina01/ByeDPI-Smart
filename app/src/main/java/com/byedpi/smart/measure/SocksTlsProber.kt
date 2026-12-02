@@ -2,8 +2,8 @@ package com.byedpi.smart.measure
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
-import java.io.BufferedInputStream
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.io.InputStream
 import java.net.InetSocketAddress
@@ -12,7 +12,7 @@ import java.net.Socket
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
-import kotlin.coroutines.coroutineContext
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Measures one [ProbeTarget] either directly or through a SOCKS5 proxy.
@@ -24,10 +24,7 @@ import kotlin.coroutines.coroutineContext
  *  4. Body read limited by [ProbeTarget.maxBodyBytes] -> [ProbeSample.kbps]
  *
  * The current [ErrorClassifier.Phase] is tracked explicitly, so failures are
- * classified per phase (a connect-phase timeout is a CONNECT_TIMEOUT, not a
- * mid-stream reset). The prober is fully cancellable: coroutine cancellation
- * aborts the socket at any phase. HTTPS content is never decrypted or
- * inspected - a standard TLS socket is used, only timings are recorded.
+ * classified per phase. HTTPS is carried end to end through the proxy.
  */
 class SocksTlsProber(
     private val budget: TrafficBudget? = null,
@@ -39,27 +36,40 @@ class SocksTlsProber(
         target: ProbeTarget,
         proxy: InetSocketAddress?,
         timeoutMs: Long,
-    ): ProbeSample = withContext(Dispatchers.IO) {
-        var socket: Socket? = null
+    ): ProbeSample = withTimeoutOrNull(timeoutMs) {
+        suspendCancellableCoroutine { continuation ->
+            val socket = if (proxy == null) Socket() else Socket(Proxy(Proxy.Type.SOCKS, proxy))
+            continuation.invokeOnCancellation { closeSocket(socket) }
+            Dispatchers.IO.dispatch(continuation.context, Runnable {
+                continuation.resumeWith(runCatching { measure(target, proxy, timeoutMs, socket, continuation.context) })
+            })
+        }
+    } ?: failedSample(ProbeErrorKind.TIMEOUT)
+
+    private fun measure(
+        target: ProbeTarget,
+        proxy: InetSocketAddress?,
+        timeoutMs: Long,
+        raw: Socket,
+        coroutineContext: CoroutineContext,
+    ): ProbeSample {
         var tls: SSLSocket? = null
         var phase = ErrorClassifier.Phase.CONNECT
-        try {
+        var accountedBytes = 0L
+        return try {
+            coroutineContext.ensureActive()
             budget?.let {
                 if (!it.canAfford(PHASE_OVERHEAD_ESTIMATE_BYTES)) {
-                    return@withContext budgetSample()
+                    return budgetSample()
                 }
             }
 
             // 1. connect (SOCKS5 handshake happens inside connect for proxy sockets)
             val connectStart = System.nanoTime()
-            val raw = if (proxy != null) {
-                Socket(Proxy(Proxy.Type.SOCKS, proxy))
-            } else {
-                Socket()
-            }
-            socket = raw
             raw.tcpNoDelay = true
-            raw.connect(InetSocketAddress(target.host, target.port), timeoutMs.toInt())
+            val destination = if (proxy == null) InetSocketAddress(target.host, target.port)
+            else InetSocketAddress.createUnresolved(target.host, target.port)
+            raw.connect(destination, timeoutMs.toInt())
             val connectMs = elapsedMs(connectStart)
 
             coroutineContext.ensureActive()
@@ -70,7 +80,13 @@ class SocksTlsProber(
             val ssl = sslFactory.createSocket(raw, target.host, target.port, true) as SSLSocket
             tls = ssl
             ssl.soTimeout = timeoutMs.toInt()
+            if (android.os.Build.VERSION.SDK_INT >= 24) {
+                ssl.sslParameters = ssl.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
+            }
             ssl.startHandshake()
+            if (android.os.Build.VERSION.SDK_INT < 24 &&
+                !HttpsURLConnection.getDefaultHostnameVerifier().verify(target.host, ssl.session)
+            ) throw javax.net.ssl.SSLPeerUnverifiedException(target.host)
             val tlsMs = elapsedMs(tlsStart)
 
             coroutineContext.ensureActive()
@@ -86,17 +102,21 @@ class SocksTlsProber(
                 append("Connection: close\r\n")
                 append("\r\n")
             }
-            ssl.getOutputStream().write(request.toByteArray(Charsets.ISO_8859_1))
+            val requestBytes = request.toByteArray(Charsets.ISO_8859_1)
+            ssl.getOutputStream().write(requestBytes)
+            accountedBytes += requestBytes.size
             ssl.getOutputStream().flush()
 
-            val input = BufferedInputStream(ssl.getInputStream(), 8192)
-            val (status, headerBytes) = readStatusLine(input) ?: return@withContext ProbeSample(
+            val input = ssl.getInputStream()
+            val firstByte = input.read()
+            val ttfbMs = elapsedMs(ttfbStart)
+            if (firstByte != -1) accountedBytes++
+            val status = readStatusLine(input, firstByte) { accountedBytes++ } ?: return ProbeSample(
                 success = false,
                 connectMs = connectMs,
                 tlsMs = tlsMs,
                 errorKind = ProbeErrorKind.HTTP_ERROR,
             )
-            val ttfbMs = elapsedMs(ttfbStart)
 
             coroutineContext.ensureActive()
 
@@ -106,26 +126,16 @@ class SocksTlsProber(
             phase = ErrorClassifier.Phase.BODY
             var bodyBytes = 0L
             var bodyMs: Long? = null
-            var midStream = false
             if (target.maxBodyBytes > 0 && statusOk) {
+                var limit = target.maxBodyBytes
                 budget?.let {
-                    if (!it.canAfford(target.maxBodyBytes)) {
-                        return@withContext budgetSample()
-                    }
+                    limit = (it.remainingBytes - accountedBytes).coerceIn(0, limit)
+                    if (limit == 0L) return budgetSample()
                 }
                 val bodyStart = System.nanoTime()
-                bodyBytes = readBody(input, target.maxBodyBytes)
+                bodyBytes = readBody(input, limit) { accountedBytes += it }
                 bodyMs = elapsedMs(bodyStart)
-            } else {
-                // drain whatever remains so the server sees a completed request
-                try {
-                    drain(input)
-                } catch (_: IOException) {
-                    midStream = true
-                }
             }
-
-            budget?.consume(headerBytes + bodyBytes)
 
             ProbeSample(
                 success = statusOk,
@@ -134,7 +144,6 @@ class SocksTlsProber(
                 ttfbMs = ttfbMs,
                 bodyBytes = bodyBytes,
                 bodyMs = bodyMs,
-                midStreamError = midStream,
                 errorKind = if (statusOk) null else ProbeErrorKind.HTTP_ERROR,
                 httpStatus = status,
             )
@@ -147,14 +156,16 @@ class SocksTlsProber(
         } catch (e: IOException) {
             failedSample(ErrorClassifier.classify(phase, e))
         } finally {
-            try {
-                tls?.close()
-            } catch (_: IOException) {
-            }
-            try {
-                socket?.close()
-            } catch (_: IOException) {
-            }
+            budget?.consume(accountedBytes)
+            if (tls != null) closeSocket(tls)
+            closeSocket(raw)
+        }
+    }
+
+    private fun closeSocket(socket: Socket) {
+        try {
+            socket.close()
+        } catch (_: IOException) {
         }
     }
 
@@ -172,45 +183,40 @@ class SocksTlsProber(
         errorKind = kind,
     )
 
-    /** Reads until the end of the status line + headers; returns status and header byte count. */
-    private fun readStatusLine(input: InputStream): Pair<Int, Long>? {
+    /** Reads a complete HTTP header. Oversized or truncated headers fail the probe. */
+    private fun readStatusLine(input: InputStream, firstByte: Int, onRead: () -> Unit): Int? {
+        if (firstByte == -1) return null
         val buf = StringBuilder()
-        var read = 0L
-        while (read < MAX_HEADER_BYTES) {
+        buf.append(firstByte.toChar())
+        while (buf.length < MAX_HEADER_BYTES) {
             val b = input.read()
             if (b == -1) return null
-            read++
+            onRead()
             buf.append(b.toChar())
-            if (buf.length >= 4 && buf.endsWith("\r\n\r\n")) break
+            if (buf.endsWith("\r\n\r\n")) {
+                val firstLine = buf.substring(0, buf.indexOf("\r\n"))
+                return STATUS_LINE.find(firstLine)?.groupValues?.get(1)?.toIntOrNull()
+            }
         }
-        val firstLine = buf.toString().substringBefore("\r\n")
-        val status = Regex("^HTTP/\\d(\\.\\d)? (\\d{3})").find(firstLine)?.groupValues?.get(1)?.toIntOrNull()
-            ?: return null
-        return status to read
+        return null
     }
 
-    private fun readBody(input: InputStream, maxBytes: Long): Long {
+    private fun readBody(input: InputStream, maxBytes: Long, onRead: (Int) -> Unit): Long {
         val buffer = ByteArray(8192)
         var total = 0L
         while (total < maxBytes) {
             val want = minOf(buffer.size.toLong(), maxBytes - total).toInt()
             val n = input.read(buffer, 0, want)
             if (n == -1) break
+            onRead(n)
             total += n
         }
         return total
     }
 
-    private fun drain(input: InputStream) {
-        val buffer = ByteArray(2048)
-        while (true) {
-            val n = input.read(buffer)
-            if (n == -1) break
-        }
-    }
-
     private companion object {
         const val PHASE_OVERHEAD_ESTIMATE_BYTES = 1_024L
-        const val MAX_HEADER_BYTES = 32 * 1_024L
+        const val MAX_HEADER_BYTES = 32 * 1_024
+        val STATUS_LINE = Regex("^HTTP/1\\.[01] ([0-9]{3})(?: |$)")
     }
 }

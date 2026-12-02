@@ -7,8 +7,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.byedpi.smart.measure.ProbeTarget
 import com.byedpi.smart.measure.SocksTlsProber
-import com.byedpi.smart.utility.getPreferences
-import com.byedpi.smart.utility.getProxyIpAndPort
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -60,15 +59,20 @@ object HealthMonitor {
     private val hysteresis = HysteresisController()
     private val playback = PlaybackGuard()
 
-    fun start(context: Context) {
+    fun start(context: Context, host: String, port: Int) {
         if (scope?.isActive == true) return
         val app = context.applicationContext
+        val localHost = when (host) {
+            "0.0.0.0" -> "127.0.0.1"
+            "::", "[::]" -> "::1"
+            else -> host
+        }
         startedAt = SystemClock.elapsedRealtime()
         hysteresis.reset()
         playback.reset()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scope ->
             scope.launch {
-                loop(app)
+                loop(app, InetSocketAddress(localHost, port))
             }
         }
         Log.i(TAG, "Health monitoring started")
@@ -82,15 +86,16 @@ object HealthMonitor {
 
     val isRunning: Boolean get() = scope?.isActive == true
 
-    private suspend fun loop(app: Context) {
+    private suspend fun loop(app: Context, proxy: InetSocketAddress) {
         val target = ProbeTarget.primaryReach()
         var deferredSince: Long? = null
         var sampleIndex = 0
 
         while (true) {
-            val (ip, port) = app.getPreferences().getProxyIpAndPort()
             val sample = try {
-                prober.probe(target, InetSocketAddress(ip, port.toInt()), PROBE_TIMEOUT_MS)
+                prober.probe(target, proxy, PROBE_TIMEOUT_MS)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 null
             }
@@ -102,19 +107,20 @@ object HealthMonitor {
 
             // Throughput sample roughly every 5 minutes (~128 KB).
             var kbps: Long = -1
-            if (sample.success && sampleIndex % THROUGHPUT_EVERY_N == 0) {
+            if (sample.success && ++sampleIndex % THROUGHPUT_EVERY_N == 0) {
                 try {
                     val throughput = prober.probe(
                         ProbeTarget.throughput(THROUGHPUT_SAMPLE_BYTES),
-                        InetSocketAddress(ip, port.toInt()),
+                        proxy,
                         PROBE_TIMEOUT_MS * 2,
                     )
                     throughput.kbps?.let { kbps = it }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     // throughput sample is best-effort
                 }
             }
-            sampleIndex++
 
             app.sendBroadcast(
                 Intent(TuneActions.HEALTH_SAMPLE_ACTION).setPackage(app.packageName)

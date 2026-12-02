@@ -55,7 +55,7 @@ class QuickTileService : TileService() {
 
         when (status) {
             AppStatus.Halted -> startService(mode)
-            AppStatus.Running -> stopService()
+            AppStatus.Starting, AppStatus.Running -> stopService()
         }
 
         Log.i(TAG, "Tile clicked")
@@ -81,6 +81,7 @@ class QuickTileService : TileService() {
 
         val newState = when (status) {
             AppStatus.Running -> Tile.STATE_ACTIVE
+            AppStatus.Starting -> Tile.STATE_INACTIVE
             AppStatus.Halted -> Tile.STATE_INACTIVE
         }
 

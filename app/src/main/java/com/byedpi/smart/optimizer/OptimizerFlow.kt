@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.Collections
 
 /** What a completed (or cancelled) optimization run produced. */
 data class OptimizationOutcome(
@@ -63,7 +64,8 @@ class OptimizerFlow(
 
     private val samples = ConcurrentHashMap<String, MutableList<ProbeSample>>()
     private val stages = ConcurrentHashMap<String, Int>()
-    private val engineFailures = ConcurrentHashMap.newKeySet<String>()
+    private val engineFailures = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    private val verificationFailures = mutableSetOf<String>()
     private val progressCounter = AtomicInteger(0)
     private val publishMutex = Mutex()
     private var budgetExhausted = false
@@ -146,7 +148,7 @@ class OptimizerFlow(
 
             pass.entries
                 .map { (id, sample) -> strategies.first { it.id == id } to sample }
-                .sortedBy { it.second.ttfbMs ?: Long.MAX_VALUE }
+                .sortedWith(compareBy({ it.second.ttfbMs ?: Long.MAX_VALUE }, { it.first.id }))
                 .take(settings.topMetrics)
         }
 
@@ -157,9 +159,7 @@ class OptimizerFlow(
                 budgetExhausted = true
                 break
             }
-            repeat(settings.metricsRounds) {
-                probeRound(candidate)
-            }
+            if (!(0 until settings.metricsRounds).all { probeRound(candidate) }) break
             stages[candidate.id] = 2
             val metrics = MetricsAggregator.aggregate(samplesOf(candidate))
             val score = ScoreModel.score(metrics)
@@ -188,15 +188,28 @@ class OptimizerFlow(
     }
 
     private suspend fun runVerify(top: List<CandidateResult>): List<CandidateResult> {
+        val verified = mutableListOf<CandidateResult>()
         for ((index, result) in top.withIndex()) {
-            if (budget.exhausted) {
-                budgetExhausted = true
-                break
-            }
+            val candidate = result.candidate
+            val sampleCountBeforeVerification = samplesOf(candidate).size
             repeat(settings.verifyRounds) {
-                probeRound(result.candidate)
+                if (!probeRound(candidate)) return verified
             }
-            stages[result.candidate.id] = 3
+            if (settings.verifyRounds == 0) break
+            val samples = samplesOf(candidate)
+            val verificationMetrics = MetricsAggregator.aggregate(samples.drop(sampleCountBeforeVerification))
+            val metrics = MetricsAggregator.aggregate(samples)
+            stages[candidate.id] = 3
+            if (ScoreModel.passesGates(verificationMetrics)) {
+                verified.add(result.copy(
+                    metrics = metrics,
+                    score = ScoreModel.score(metrics),
+                    stageReached = 3,
+                    samples = samples,
+                ))
+            } else {
+                verificationFailures.add(candidate.id)
+            }
             publish(
                 OptimizerProgress(
                     OptimizerStage.VERIFY,
@@ -207,33 +220,34 @@ class OptimizerFlow(
                 )
             )
         }
-        return top.map { result ->
-            val metrics = MetricsAggregator.aggregate(samplesOf(result.candidate))
-            result.copy(
-                metrics = metrics,
-                score = ScoreModel.score(metrics),
-                stageReached = 3,
-            )
-        }
+        return verified
     }
 
     /** One metrics round: reach probe + throughput probe. */
-    private suspend fun probeRound(candidate: Candidate) {
+    private suspend fun probeRound(candidate: Candidate): Boolean {
+        if (budget.exhausted) {
+            budgetExhausted = true
+            return false
+        }
         val reach = probeThroughEngine(candidate) { endpoint ->
             prober.probe(settings.reachTarget, endpoint, settings.screenTimeoutMs)
         }
-        addSample(candidate, reach, stageReached = 2)
-
-        if (budget.exhausted) {
+        if (reach.errorKind == ProbeErrorKind.BUDGET_EXCEEDED || budget.exhausted) {
             budgetExhausted = true
-            return
+            return false
         }
+        addSample(candidate, reach, stageReached = 2)
 
         val throughput = ProbeTarget.throughput(settings.bodySampleBytes)
         val download = probeThroughEngine(candidate) { endpoint ->
             prober.probe(throughput, endpoint, settings.screenTimeoutMs * 2)
         }
+        if (download.errorKind == ProbeErrorKind.BUDGET_EXCEEDED) {
+            budgetExhausted = true
+            return false
+        }
         addSample(candidate, download, stageReached = 2)
+        return true
     }
 
     private suspend fun probeThroughEngine(
@@ -256,12 +270,12 @@ class OptimizerFlow(
 
     private fun addSample(candidate: Candidate, sample: ProbeSample, stageReached: Int) {
         samples.getOrPut(candidate.id) { mutableListOf() }.add(sample)
-        stages.merge(candidate.id, stageReached) { a, b -> if (a > b) a else b }
+        stages[candidate.id] = maxOf(stages[candidate.id] ?: 0, stageReached)
     }
 
     private suspend fun publishScreenProgress(total: Int) {
-        val current = progressCounter.incrementAndGet()
         publishMutex.withLock {
+            val current = progressCounter.incrementAndGet()
             publish(
                 OptimizerProgress(
                     OptimizerStage.SCREEN,
@@ -282,7 +296,7 @@ class OptimizerFlow(
             val list = samplesOf(candidate)
             val metrics = MetricsAggregator.aggregate(list)
             val stage = stages[candidate.id] ?: 0
-            val score = if (stage >= 2) ScoreModel.score(metrics) else null
+            val score = if (stage >= 2 && candidate.id !in verificationFailures) ScoreModel.score(metrics) else null
             CandidateResult(
                 candidate = candidate,
                 metrics = metrics,
