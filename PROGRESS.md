@@ -15,8 +15,101 @@
 | CI: fetch-deps + unit-тесты + сборка APK + артефакты | ✅ workflow готов |
 | **Способ сборки выбран: GitHub Actions (Node-скрипт)** | ✅ `scripts/publish-and-build.js` |
 | Локальная сборка в песочнице | ❌ невозможна: исполнение скачанных JDK/SDK запрещено (java.exe, powershell, cscript, msiexec — все denied) |
-| Прогон CI / фактическая сборка | ⏳ запуск `node scripts/publish-and-build.js` на машине пользователя |
+| Прогон CI / фактическая сборка | 🔄 исправления отправлены в ветку `fix-root` (run 46493904978), ожидается результат |
 | Установка на устройство + ручной smoke-тест | ⏳ после получения APK |
+
+## Публикация исправлений (2026-11-30, вечер)
+
+- Локальный git в песочнице не умеет `fetch`/`push` напрямую (нет `git-remote-https`),
+  push идёт через авторизованный broker Studio.
+- Ветка `main` на GitHub остаётся на сломанном `261378d`: обычный push
+  отклоняется, т.к. в локальном репозитории нет объекта родительского коммита
+  (`Could not read 261378d`), а shallow/force broker не разрешает.
+- Исправления опубликованы как **root-коммит** `df8eca5` в ветке `fix-root`
+  (содержимое дерева идентично исправленному `main`). CI: run `46493904978`.
+- Чтобы перенести фикс в `main`, нужен нормальный клон с историей
+  (`git fetch` с remote-https) либо force-push/PR со стороны пользователя.
+
+## Раунд 2026-11-30: исправления по реальному логу CI
+
+Источник: run `46401587560`, job `141789138094`, head `261378d`.
+Сборка падала только на `:app:compileDebugKotlin` (native NDK, ресурсы и манифест — OK).
+
+Исправлено (точечно, по строкам компилятора):
+
+1. `services/OptimizerService.kt` — `State`/`OutcomeInfo`/`SavedResults` перенесены
+   из `companion object` в тело класса (иначе `OptimizerService.State` не
+   резолвился и каскадом ломал весь UI). Добавлен `import kotlinx.coroutines.job`.
+   Внутри `withContext { ... }` явный `this` заменён на `this@OptimizerService`
+   (8 мест).
+2. `adaptive/AutoTuneManager.kt` — неверный пакет импорта
+   (`optimizer.OptimizerService` → `services.OptimizerService`), убран
+   несуществующий `kotlinx.coroutines.runCatching` (это stdlib), `break` внутри
+   `repeat` заменён на `for`.
+3. `adaptive/HealthMonitor.kt` — добавлен `import ...utility.getPreferences`.
+4. `adaptive/ProfileStore.kt` — `info.label` → `NetworkMonitor.labelFor(info)`
+   (у `NetInfo` нет `label`).
+5. `measure/SocksTlsProber.kt` — добавлен `override` к `probe`; `StringBuilder`
+   приведён к `String` перед `substringBefore`.
+6. `optimizer/OptimizerFlow.kt` — добавлен `import kotlinx.coroutines.withContext`;
+   `return` внутри лямбды заменён на `return@withContext`.
+7. `ui/screens/StatsScreen.kt` — `health.indices.toList().takeLast(60)`
+   (`takeLast` есть только у `List`).
+8. `.github/workflows/build.yml` — восстановлена версия из репозитория
+   (локальная отличалась и теряла установку `platforms;android-36`).
+
+Ошибки `HomeScreen`/`ResultsScreen`/`AppViewModel` были каскадом от
+`OptimizerService.State` и отдельно не правились.
+
+### Второй проход (run 46493904978)
+
+`compileDebugKotlin` прошёл. Остались ошибки компиляции unit-тестов:
+
+9. `OptimizerFlowIT.kt` — `WORKER_BASE_PORT` из companion-объекта не виден
+   без квалификации в другом файле: `OptimizerFlow.WORKER_BASE_PORT` (2 места).
+10. `ScoreModelTest.kt` — имя теста с `..` недопустимо в JVM-именах методов:
+    `normalizations are clamped to 0 and 1`.
+
+Исправления в коммите `0ffe9bc` ветки `fix-root`, CI run `46495079004`.
+
+### Третий проход (run 46495079004)
+
+Компиляция main и тестов прошла, `testDebugUnitTest` дал 4 падения:
+
+11. `PlaybackGuardTest` — тест добавлял 300 КБ за 10 с (=30 КБ/с) при пороге
+    100 КБ/с; исправлено на 300 КБ/с (`* 10`), как и заявлено в комментарии.
+12. `RollingStats.iqrOf(emptyList())` возвращал `0L`, тест ждёт `null`;
+    добавлена ветка `if (values.isEmpty()) return null`.
+13. `OptimizerFlowIT` — `launch` внутри `runBlocking` не успевал стартовать,
+    пока главный поток крутил `Thread.sleep`: тест ждал `entered`, но
+    корутина висела в очереди event loop. Запуск перенесён на
+    `launch(Dispatchers.IO)`.
+14. В workflow добавлена выгрузка отчёта тестов (`if: always()`), чтобы
+    следующие падения были видны без полного лога.
+
+Коммит `fbaf7d8`, CI run ожидается.
+
+### Итог CI
+
+- Run `46496058615` (коммит `fbaf7d8`): **success**, 41 тест пройден,
+  debug/release APK собраны. В артефактах был только `apk-debug-abi`:
+  universal-APK называется `app-universal-debug.apk`, а workflow искал
+  `*-universal.apk`.
+- Исправлены маски артефактов на `*universal*.apk` (debug и release),
+  коммит `e3af558`, run `46718392086`.
+
+### Финальный результат
+
+- Run `46718392086` (ветка `fix-root`, коммит `e3af558`): **success**.
+  Все 41 unit/integration тест зелёные, `assembleDebug` + `assembleRelease`
+  прошли.
+- Universal debug APK скачан и проверен:
+  `artifacts/app-universal-debug.apk` (13 964 119 байт, ~13.3 MiB),
+  внутри `armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`.
+- На момент этого прогона GitHub `main` указывала на `261378d`, а `fix-root` — на `e3af558`. Полный клон подтвердил две истории без общего предка. Для объединения с сохранением обеих историй нужен коммит с двумя родителями.
+- Временные вспомогательные файлы в корне (`_main_import.js`,
+  `_move_apk.js`, `_verify_apk.js`, `studio-actions/`) не входят в коммит
+  и на сборку не влияют.
 
 ## Почему GitHub Actions, а не локальная сборка
 
@@ -150,3 +243,11 @@ JDK 17 + NDK 27.1.12297006 + CMake 3.22.1 ставит workflow, нативны�
   пользователем по README.
 - Первый прогон CI может выявить мелкие ошибки компиляции (файл не
   проходил компилятор в песочнице) — чиним точечно по логам.
+
+## Независимый аудит от 2 декабря 2026 года
+
+- В `AUDIT_REPORT.md` описаны выявленные дефекты, исправления и ограничения проверки.
+- Локально собраны debug, release и инструментальный тестовый APK. `testDebugUnitTest` и `testReleaseUnitTest` — по 44 теста без ошибок и пропусков.
+- Проверены подпись, манифест, выравнивание APK и обе нативные библиотеки на четырёх ABI.
+- Новый файл `artifacts/app-universal-audit-debug.apk` сохранён рядом с предыдущим APK. SHA-256 `51039ab079e6a3e561046d7f38a935b91107828372f37a3e479fbc5ca3d312b7`.
+- Android-тесты скомпилированы. ADB не видел подключённого смартфона, а программный эмулятор API 35 не вышел в рабочее состояние ADB. YouTube, VPN и восстановление соединения на телефоне требуют приборной проверки.

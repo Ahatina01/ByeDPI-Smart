@@ -20,6 +20,7 @@ import com.byedpi.smart.data.Mode
 import com.byedpi.smart.data.Sender
 import com.byedpi.smart.data.START_ACTION
 import com.byedpi.smart.data.STARTED_BROADCAST
+import com.byedpi.smart.data.STARTING_BROADCAST
 import com.byedpi.smart.data.STOP_ACTION
 import com.byedpi.smart.data.STOPPED_BROADCAST
 import com.byedpi.smart.data.FAILED_BROADCAST
@@ -135,6 +136,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         val filter = IntentFilter().apply {
             addAction(STARTED_BROADCAST)
+            addAction(STARTING_BROADCAST)
             addAction(STOPPED_BROADCAST)
             addAction(FAILED_BROADCAST)
         }

@@ -34,7 +34,7 @@ fun StatsScreen(viewModel: AppViewModel) {
     val latencyPoints = health.mapNotNull { entry ->
         entry.ttfbMs?.takeIf { entry.ok }?.toFloat()
     }.takeLast(60)
-    val successPoints = health.indices.takeLast(60).map { index ->
+    val successPoints = health.indices.toList().takeLast(60).map { index ->
         val from = (index - 19).coerceAtLeast(0)
         val window = health.subList(from, index + 1)
         window.count { it.ok } * 100f / window.size

@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,27 +42,28 @@ object NetworkMonitor {
             }
 
             override fun onLost(network: Network) {
-                state.value = null
+                refresh(app)
             }
         }
-        try {
-            manager.registerDefaultNetworkCallback(callback)
-            registered = true
-        } catch (_: Exception) {
-            // No callback possible; current() still works synchronously.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                manager.registerDefaultNetworkCallback(callback)
+                registered = true
+            } catch (_: SecurityException) {
+                // current() still works synchronously.
+            }
         }
         refresh(app)
     }
 
     fun refresh(context: Context, network: Network? = null, capabilities: NetworkCapabilities? = null) {
         val app = context.applicationContext
-        val info = readNetInfo(app, network, capabilities)
-        if (info != null) state.value = info
+        state.value = readNetInfo(app, network, capabilities)
     }
 
     fun current(context: Context): NetInfo? {
         val app = context.applicationContext
-        return state.value ?: readNetInfo(app)
+        return readNetInfo(app)
     }
 
     private fun readNetInfo(
@@ -70,6 +72,19 @@ object NetworkMonitor {
         capabilities: NetworkCapabilities? = null,
     ): NetInfo? {
         val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            @Suppress("DEPRECATION")
+            val type = when (manager.activeNetworkInfo?.takeIf { it.isConnected }?.type) {
+                ConnectivityManager.TYPE_WIFI -> NetType.WIFI
+                ConnectivityManager.TYPE_MOBILE -> NetType.CELLULAR
+                else -> return null
+            }
+            return NetInfo(
+                type = type,
+                ssid = if (type == NetType.WIFI) readSsid(context) else null,
+                carrier = if (type == NetType.CELLULAR) readCarrier(context) else null,
+            )
+        }
         val active = network ?: manager.activeNetwork ?: return null
         val caps = capabilities ?: manager.getNetworkCapabilities(active) ?: return null
 

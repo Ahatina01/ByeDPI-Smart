@@ -2,6 +2,7 @@ package com.byedpi.smart.data
 
 enum class AppStatus {
     Halted,
+    Starting,
     Running,
 }
 

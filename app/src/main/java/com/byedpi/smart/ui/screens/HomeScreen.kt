@@ -43,9 +43,10 @@ fun HomeScreen(
     val net by viewModel.net.collectAsState()
 
     val running = status.first == AppStatus.Running
+    val starting = status.first == AppStatus.Starting
     val optimizing = optimizer.isRunning
 
-    val recent = health.takeLast(20)
+    val recent = if (running) health.takeLast(20) else emptyList()
     val okSamples = recent.filter { it.ok }
     val latency = okSamples.mapNotNull { it.ttfbMs }.sorted().let {
         if (it.isEmpty()) null else it[it.size / 2]
@@ -64,7 +65,7 @@ fun HomeScreen(
     ) {
         // Big connect button
         Button(
-            onClick = { if (running) viewModel.doDisconnect() else onConnectRequested() },
+            onClick = { if (running || starting) viewModel.doDisconnect() else onConnectRequested() },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(88.dp),
@@ -74,6 +75,7 @@ fun HomeScreen(
                 text = when {
                     optimizing -> stringResource(R.string.status_optimizing)
                     running -> stringResource(R.string.status_connected)
+                    starting -> stringResource(R.string.status_connecting)
                     else -> stringResource(R.string.status_disconnected)
                 },
                 style = MaterialTheme.typography.headlineSmall,

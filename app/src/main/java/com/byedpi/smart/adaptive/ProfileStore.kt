@@ -2,6 +2,7 @@ package com.byedpi.smart.adaptive
 
 import android.content.Context
 import android.util.AtomicFile
+import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +13,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileNotFoundException
 
 /**
  * Local store of per-network profiles. JSON file in the private files dir,
@@ -35,14 +37,15 @@ object ProfileStore {
             val app = context.applicationContext
             val map: Map<String, NetworkProfile> = withContext(Dispatchers.IO) {
                 try {
-                    val file = File(app.filesDir, FILE)
-                    if (file.exists()) {
-                        val type = object : TypeToken<Map<String, NetworkProfile>>() {}.type
-                        gson.fromJson<Map<String, NetworkProfile>>(file.readText(), type) ?: emptyMap()
-                    } else {
-                        emptyMap()
+                    val file = AtomicFile(File(app.filesDir, FILE))
+                    val type = object : TypeToken<Map<String, NetworkProfile>>() {}.type
+                    file.openRead().bufferedReader(Charsets.UTF_8).use {
+                        gson.fromJson<Map<String, NetworkProfile>>(it, type) ?: emptyMap()
                     }
-                } catch (_: Exception) {
+                } catch (_: FileNotFoundException) {
+                    emptyMap()
+                } catch (e: Exception) {
+                    Log.w("ProfileStore", "Failed to load profiles", e)
                     emptyMap()
                 }
             }
@@ -82,7 +85,7 @@ object ProfileStore {
             map[info.profileKey] = NetworkProfile(
                 key = info.profileKey,
                 type = info.type,
-                label = info.label,
+                label = NetworkMonitor.labelFor(info),
                 currentArgs = args,
                 currentScore = score,
                 currentSuccessRate = successRate,
@@ -104,6 +107,7 @@ object ProfileStore {
     ) {
         mutate(context) { map ->
             val existing = map[info.profileKey]
+            val known = existing?.history?.firstOrNull { it.args == args }
             val oldCurrent = existing?.let { currentAsHistory(it) }
             val newHistory = (listOfNotNull(oldCurrent) + (existing?.history ?: emptyList()))
                 .filter { it.args != args }
@@ -114,10 +118,10 @@ object ProfileStore {
             map[info.profileKey] = NetworkProfile(
                 key = info.profileKey,
                 type = info.type,
-                label = info.label,
+                label = NetworkMonitor.labelFor(info),
                 currentArgs = args,
-                currentScore = score ?: existing?.currentScore,
-                currentSuccessRate = existing?.currentSuccessRate,
+                currentScore = score ?: known?.score ?: existing?.takeIf { it.currentArgs == args }?.currentScore,
+                currentSuccessRate = known?.successRate ?: existing?.takeIf { it.currentArgs == args }?.currentSuccessRate,
                 currentVerifiedAt = now,
                 history = newHistory,
                 lastOptimizedAt = existing?.lastOptimizedAt,
@@ -164,7 +168,6 @@ object ProfileStore {
         mutex.withLock {
             val map = state.value.toMutableMap()
             change(map)
-            state.value = map
             withContext(Dispatchers.IO) {
                 try {
                     val file = AtomicFile(File(app.filesDir, FILE))
@@ -172,12 +175,13 @@ object ProfileStore {
                     try {
                         output.write(gson.toJson(map).toByteArray(Charsets.UTF_8))
                         file.finishWrite(output)
+                        state.value = map
                     } catch (e: Exception) {
                         file.failWrite(output)
                         throw e
                     }
-                } catch (_: Exception) {
-                    // best-effort persistence
+                } catch (e: Exception) {
+                    Log.e("ProfileStore", "Failed to save profiles", e)
                 }
             }
         }

@@ -28,7 +28,11 @@ class ByeDpiVpnService : VpnService() {
         private const val TAG = "ByeDpiVpnService"
     }
 
-    private val session by lazy { NativeSession(this, ::createTunnel) }
+    private val session by lazy {
+        NativeSession(this, ::createTunnel) { config ->
+            HealthMonitor.start(this, config.host, config.port)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -56,12 +60,10 @@ class ByeDpiVpnService : VpnService() {
             START_ACTION -> {
                 startForeground()
                 session.onStarted()
-                HealthMonitor.start(this)
             }
             null, SERVICE_INTERFACE, RESUME_ACTION -> {
                 startForeground()
                 session.onStarted()
-                HealthMonitor.start(this)
                 sendControl(START_ACTION)
             }
             STOP_ACTION -> {
@@ -128,10 +130,6 @@ class ByeDpiVpnService : VpnService() {
 
         if (configuration.dns.isNotBlank()) {
             builder.addDnsServer(configuration.dns)
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            builder.setMetered(false)
         }
 
         when (configuration.appListType) {

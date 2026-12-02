@@ -7,6 +7,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
@@ -50,6 +52,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -61,37 +65,37 @@ import java.io.File
  */
 class OptimizerService : Service() {
 
+    data class OutcomeInfo(
+        val winnerArgs: String? = null,
+        val winnerDisplayName: String? = null,
+        val winnerScore: Int? = null,
+        val baselineDirectOk: Boolean = false,
+        val cancelled: Boolean = false,
+        val budgetExhausted: Boolean = false,
+        val consumedBytes: Long = 0,
+        val at: Long = 0,
+    )
+
+    data class SavedResults(
+        val results: List<CandidateResult> = emptyList(),
+        val outcome: OutcomeInfo? = null,
+    )
+
+    data class State(
+        val runId: Long = 0,
+        val isRunning: Boolean = false,
+        val isStopping: Boolean = false,
+        val failed: Boolean = false,
+        val progress: OptimizerProgress = OptimizerProgress(),
+        val results: List<CandidateResult> = emptyList(),
+        val outcome: OutcomeInfo? = null,
+    )
+
     companion object {
         private const val TAG = "OptimizerService"
         private const val CHANNEL = "Optimizer"
         private const val RESULTS_FILE = "optimizer_results.json"
         private const val NOTIFICATION_ID = 4
-
-        data class OutcomeInfo(
-            val winnerArgs: String? = null,
-            val winnerDisplayName: String? = null,
-            val winnerScore: Int? = null,
-            val baselineDirectOk: Boolean = false,
-            val cancelled: Boolean = false,
-            val budgetExhausted: Boolean = false,
-            val consumedBytes: Long = 0,
-            val at: Long = 0,
-        )
-
-        data class SavedResults(
-            val results: List<CandidateResult> = emptyList(),
-            val outcome: OutcomeInfo? = null,
-        )
-
-        data class State(
-            val runId: Long = 0,
-            val isRunning: Boolean = false,
-            val isStopping: Boolean = false,
-            val failed: Boolean = false,
-            val progress: OptimizerProgress = OptimizerProgress(),
-            val results: List<CandidateResult> = emptyList(),
-            val outcome: OutcomeInfo? = null,
-        )
 
         private val mutableState = MutableStateFlow(State())
         val state: StateFlow<State> = mutableState.asStateFlow()
@@ -124,7 +128,7 @@ class OptimizerService : Service() {
 
         fun stop() {
             if (!isRunning) return
-            mutableState.value = state.value.copy(isStopping = true)
+            mutableState.update { it.copy(isStopping = true) }
         }
 
         suspend fun awaitStopped() {
@@ -218,7 +222,7 @@ class OptimizerService : Service() {
         val prefs = getPreferences()
         val forceLite = prefs.getBoolean("auto_mode_lite", false)
         val cellular = NetworkMonitor.current(this)?.type == NetType.CELLULAR
-        val mode = if (forceLite || cellular) TestMode.LITE else TestMode.FULL
+        val mode = if (forceLite || cellular || connectivity.isActiveNetworkMetered) TestMode.LITE else TestMode.FULL
         val sni = prefs.getStringNotNull("test_settings_sni", "google.com")
         val concurrency = EnginePool.defaultWorkerCount()
         return if (mode == TestMode.LITE) {
@@ -228,6 +232,12 @@ class OptimizerService : Service() {
         }
     }
 
+    private val connectivity: ConnectivityManager
+        get() = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+
+    private fun activeNetwork(): Network? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) connectivity.activeNetwork else null
+
     private fun startOptimization() {
         val previous = state.value.copy(isRunning = false, isStopping = false)
         testJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
@@ -235,6 +245,7 @@ class OptimizerService : Service() {
             var flow: OptimizerFlow? = null
             var prepared = false
             var failed = false
+            val network = activeNetwork()
 
             val stopWatcher = launch {
                 try {
@@ -267,7 +278,7 @@ class OptimizerService : Service() {
                     budget = budget,
                     settings = settings,
                     publish = { progress ->
-                        mutableState.value = state.value.copy(progress = progress)
+                        mutableState.update { it.copy(progress = progress) }
                         updateNotification()
                     },
                     configFactory = { args, slot ->
@@ -278,8 +289,24 @@ class OptimizerService : Service() {
                 )
                 flow = currentFlow
 
-                val outcome = currentFlow.run(candidates)
-                handleOutcome(outcome, priors)
+                val callback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && network != null) {
+                    object : ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(current: Network) {
+                            if (current != network) testingJob.cancel()
+                        }
+
+                        override fun onLost(current: Network) {
+                            if (current == network) testingJob.cancel()
+                        }
+                    }.also(connectivity::registerDefaultNetworkCallback)
+                } else null
+                val outcome = try {
+                    currentFlow.run(candidates)
+                } finally {
+                    if (callback != null) connectivity.unregisterNetworkCallback(callback)
+                }
+                if (network != activeNetwork()) throw CancellationException("Network changed during optimization")
+                handleOutcome(outcome, priors, network)
             } catch (e: CancellationException) {
                 val partial = flow?.partialResults() ?: emptyList()
                 if (prepared) {
@@ -288,7 +315,7 @@ class OptimizerService : Service() {
                         consumedBytes = state.value.progress.consumedBytes,
                         at = System.currentTimeMillis(),
                     )
-                    saveResults(this, SavedResults(partial, outcome))
+                    saveResults(this@OptimizerService, SavedResults(partial, outcome))
                     mutableState.value = state.value.copy(results = partial, outcome = outcome)
                 }
                 throw e
@@ -318,6 +345,7 @@ class OptimizerService : Service() {
     private suspend fun handleOutcome(
         outcome: com.byedpi.smart.optimizer.OptimizationOutcome,
         priors: PriorsStore,
+        network: Network?,
     ) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
 
@@ -339,22 +367,24 @@ class OptimizerService : Service() {
             at = now,
         )
 
-        saveResults(this, SavedResults(outcome.results, outcomeInfo))
+        saveResults(this@OptimizerService, SavedResults(outcome.results, outcomeInfo))
         mutableState.value = state.value.copy(results = outcome.results, outcome = outcomeInfo)
 
         val prefs = getPreferences()
         val autoMode = prefs.getBoolean("auto_mode_enable", true)
 
-        if (autoMode && winner != null && winner.candidate.kind == CandidateKind.STRATEGY) {
+        if (autoMode && winner != null && winner.candidate.kind == CandidateKind.STRATEGY &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || network != null && network == activeNetwork())
+        ) {
             val oldArgs = prefs.getString("byedpi_cmd_args", null)
 
-            AutoTuneManager.applyConfiguration(this, winner.candidate.args)
+            AutoTuneManager.applyConfiguration(this@OptimizerService, winner.candidate.args)
 
-            NetworkMonitor.refresh(this)
-            val info = NetworkMonitor.current(this)
+            NetworkMonitor.refresh(this@OptimizerService)
+            val info = NetworkMonitor.current(this@OptimizerService)
             if (info != null) {
                 ProfileStore.recordOptimization(
-                    this,
+                    this@OptimizerService,
                     info,
                     winner.candidate.args,
                     winner.score ?: 0,
@@ -363,10 +393,10 @@ class OptimizerService : Service() {
                 )
             }
             StatsStore.addSwitch(
-                this,
+                this@OptimizerService,
                 StatsStore.SwitchEntry(now, "optimization", oldArgs, winner.candidate.args, winner.score),
             )
-            AutoTuneManager.onOptimizationSuccess(this)
+            AutoTuneManager.onOptimizationSuccess(this@OptimizerService)
         }
     }
 

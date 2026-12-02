@@ -7,6 +7,7 @@ import com.byedpi.smart.measure.ProbeSample
 import com.byedpi.smart.measure.ProbeTarget
 import com.byedpi.smart.measure.TrafficBudget
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -60,7 +61,7 @@ class OptimizerFlowIT {
             }
         }
 
-        override fun basePortFor(slot: Int): Int = WORKER_BASE_PORT + slot
+        override fun basePortFor(slot: Int): Int = OptimizerFlow.WORKER_BASE_PORT + slot
     }
 
     private class FakeProber(
@@ -121,7 +122,7 @@ class OptimizerFlowIT {
         Configuration(
             args = listOf("ciadpi", args),
             host = "127.0.0.1",
-            port = argsToPort[args] ?: (WORKER_BASE_PORT + slot),
+            port = argsToPort[args] ?: (OptimizerFlow.WORKER_BASE_PORT + slot),
         )
 
     /** A - fast and healthy, B - slow but working, C - blocked, D - engine crash. */
@@ -240,6 +241,49 @@ class OptimizerFlowIT {
     }
 
     @Test
+    fun `budget exhausted before verification cannot produce a winner`() = runBlocking {
+        val budget = TrafficBudget(4_096 + 2_048 + 2 * (2_048 + 128 * 1_024))
+        val flow = OptimizerFlow(
+            leaser = FakeLeaser(),
+            prober = FakeProber(portToArgs, budget, sampleFor = ::defaultScript),
+            budget = budget,
+            settings = settings(budget.totalBytes),
+            publish = {},
+            configFactory = ::configFactory,
+        )
+
+        val outcome = flow.run(candidates("A"))
+
+        assertTrue(outcome.budgetExhausted)
+        assertNull(outcome.winner)
+        assertEquals(2, outcome.results.first { it.candidate.args == "A" }.stageReached)
+    }
+
+    @Test
+    fun `good metrics cannot hide a total failure during verification`() = runBlocking {
+        val budget = TrafficBudget(15L * 1024 * 1024)
+        val prober = FakeProber(portToArgs, budget) { args, index, target ->
+            if (args == "A" && index > 5) ProbeSample(success = false, errorKind = ProbeErrorKind.CONNECT_TIMEOUT)
+            else defaultScript(args, index, target)
+        }
+        val flow = OptimizerFlow(
+            leaser = FakeLeaser(),
+            prober = prober,
+            budget = budget,
+            settings = settings(budget.totalBytes),
+            publish = {},
+            configFactory = ::configFactory,
+        )
+
+        val outcome = flow.run(candidates("A"))
+
+        assertNull(outcome.winner)
+        val result = outcome.results.first { it.candidate.args == "A" }
+        assertEquals(3, result.stageReached)
+        assertTrue(result.excluded)
+    }
+
+    @Test
     fun `cancellation releases every engine lease`() {
         val gate = CompletableDeferred<Unit>()
         val leaser = FakeLeaser(gateArgs = "A", gate = gate)
@@ -257,7 +301,7 @@ class OptimizerFlowIT {
         val candidates = candidates("A", "B", "C")
 
         runBlocking {
-            val job = launch { flow.run(candidates) }
+            val job = launch(Dispatchers.IO) { flow.run(candidates) }
 
             // wait until the flow is suspended inside the gated lease
             var waited = 0

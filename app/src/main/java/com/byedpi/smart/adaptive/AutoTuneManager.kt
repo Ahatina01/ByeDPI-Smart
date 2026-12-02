@@ -12,14 +12,15 @@ import com.byedpi.smart.data.AppStatus
 import com.byedpi.smart.measure.ProbeSample
 import com.byedpi.smart.measure.ProbeTarget
 import com.byedpi.smart.measure.SocksTlsProber
-import com.byedpi.smart.optimizer.OptimizerService
+import com.byedpi.smart.services.OptimizerService
 import com.byedpi.smart.services.ServiceManager
 import com.byedpi.smart.services.appStatus
 import com.byedpi.smart.utility.getPreferences
 import com.byedpi.smart.utility.getProxyIpAndPort
 import com.byedpi.smart.utility.HistoryUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.runCatching
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -98,7 +99,7 @@ object AutoTuneManager {
         val (ip, port) = prefs.getProxyIpAndPort()
 
         if (profile?.currentArgs != null) {
-            val sample = quickValidate(app, ip, port)
+            val sample = quickValidate(ip, port)
             if (sample?.success == true) {
                 ProfileStore.noteVerified(app, key, ok = true, now = System.currentTimeMillis())
                 return
@@ -108,7 +109,7 @@ object AutoTuneManager {
             for (entry in profile.history.sortedByDescending { it.score }.take(2)) {
                 if (entry.args == profile.currentArgs) continue
                 applyConfiguration(app, entry.args)
-                val check = quickValidate(app, ip, port)
+                val check = quickValidate(ip, port)
                 if (check?.success == true) {
                     val now = System.currentTimeMillis()
                     ProfileStore.recordSwitch(app, info, entry.args, entry.score, now)
@@ -142,7 +143,7 @@ object AutoTuneManager {
         for (entry in (profile?.history ?: emptyList()).sortedByDescending { it.score }.take(2)) {
             if (entry.args == profile?.currentArgs) continue
             applyConfiguration(app, entry.args)
-            val check = quickValidate(app, ip, port)
+            val check = quickValidate(ip, port)
             if (check?.success == true) {
                 val now = System.currentTimeMillis()
                 ProfileStore.recordSwitch(app, info, entry.args, entry.score, now)
@@ -218,20 +219,24 @@ object AutoTuneManager {
      * probe through the active tunnel.
      */
     private suspend fun quickValidate(
-        context: Context,
         ip: String,
         port: String,
         attempts: Int = 6,
         delayMs: Long = 1_500,
     ): ProbeSample? {
-        val portNumber = port.toIntOrNull() ?: return null
-        repeat(attempts) {
-            if (isProxyUp(ip, portNumber)) break
-            delay(delayMs)
+        val portNumber = port.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+        val host = when (ip) {
+            "0.0.0.0" -> "127.0.0.1"
+            "::", "[::]" -> "::1"
+            else -> ip
         }
-        return runCatching {
-            prober.probe(ProbeTarget.primaryReach(), InetSocketAddress(ip, portNumber), 5_000)
-        }.getOrNull()
+        for (attempt in 0 until attempts) {
+            if (withContext(Dispatchers.IO) { isProxyUp(host, portNumber) }) {
+                return prober.probe(ProbeTarget.primaryReach(), InetSocketAddress(host, portNumber), 5_000)
+            }
+            if (attempt < attempts - 1) delay(delayMs)
+        }
+        return null
     }
 
     private fun isProxyUp(ip: String, port: Int): Boolean = try {

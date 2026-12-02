@@ -51,7 +51,7 @@ class ScoreModelTest {
     }
 
     @Test
-    fun `normalizations are clamped to 0..1`() {
+    fun `normalizations are clamped to 0 and 1`() {
         assertEquals(0.0, ScoreModel.normalizeLatency(800), 1e-9)
         assertEquals(0.0, ScoreModel.normalizeLatency(5_000), 1e-9)
         assertEquals(1.0, ScoreModel.normalizeLatency(50), 1e-9)

@@ -28,6 +28,7 @@ class RollingStats<T>(private val capacity: Int) {
 
         /** Interquartile range - a robust jitter measure. */
         fun iqrOf(values: List<Long>): Long? {
+            if (values.isEmpty()) return null
             if (values.size < 4) return 0L
             val sorted = values.sorted()
             val q1 = sorted[sorted.size / 4]

@@ -53,7 +53,7 @@ class ToggleActivity : Activity() {
             }
             onlyStop -> {
                 val (status) = appStatus
-                if (status == AppStatus.Running) {
+                if (status != AppStatus.Halted) {
                     stopService()
                 } else {
                     Log.i(TAG, "Service already stopped")
@@ -105,6 +105,7 @@ class ToggleActivity : Activity() {
             AppStatus.Halted -> {
                 startService()
             }
+            AppStatus.Starting -> stopService()
             AppStatus.Running -> {
                 if (restart) {
                     restartService()
@@ -119,7 +120,7 @@ class ToggleActivity : Activity() {
         val current = prefs.getCmdArgs()
         if (strategy != null && strategy != current) {
             prefs.edit(commit = true) { putString("byedpi_cmd_args", strategy) }
-            Log.i(TAG, "Strategy updated to: $strategy")
+            Log.i(TAG, "Strategy updated")
             return true
         }
         return false

@@ -41,6 +41,15 @@ jobs:
         shell: bash
         run: gradle :app:testDebugUnitTest --no-daemon --stacktrace
 
+      - name: Upload unit test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+
       - name: Build debug and release APKs
         shell: bash
         run: gradle :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
@@ -49,7 +58,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: apk-debug-universal
-          path: app/build/outputs/apk/debug/*-universal.apk
+          path: app/build/outputs/apk/debug/*universal*.apk
 
       - name: Upload per-ABI debug APKs
         uses: actions/upload-artifact@v4
@@ -64,7 +73,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: apk-release-universal-unsigned
-          path: app/build/outputs/apk/release/*-universal-unsigned.apk
+          path: app/build/outputs/apk/release/*universal*.apk
 
   wrapper:
     name: Gradle wrapper bootstrap
