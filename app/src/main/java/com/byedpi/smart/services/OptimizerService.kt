@@ -33,6 +33,7 @@ import com.byedpi.smart.optimizer.EnginePool
 import com.byedpi.smart.optimizer.OptimizerFlow
 import com.byedpi.smart.optimizer.OptimizerProgress
 import com.byedpi.smart.optimizer.OptimizerSettings
+import com.byedpi.smart.optimizer.OptimizerStage
 import com.byedpi.smart.optimizer.PriorsStore
 import com.byedpi.smart.optimizer.StrategyCatalog
 import com.byedpi.smart.optimizer.TestMode
@@ -77,11 +78,13 @@ class OptimizerService : Service() {
         val consumedBytes: Long = 0,
         val at: Long = 0,
         val applyFailed: Boolean = false,
+        val appliedConfigDigest: String? = null,
     )
 
     data class SavedResults(
         val results: List<CandidateResult> = emptyList(),
         val outcome: OutcomeInfo? = null,
+        val progress: OptimizerProgress? = null,
     )
 
     data class State(
@@ -117,6 +120,8 @@ class OptimizerService : Service() {
                 isStopping = false,
                 failed = false,
                 outcome = null,
+                progress = OptimizerProgress(),
+                results = emptyList(),
             )
             try {
                 ContextCompat.startForegroundService(
@@ -155,6 +160,9 @@ class OptimizerService : Service() {
             mutableState.value = state.value.copy(
                 results = saved.results,
                 outcome = saved.outcome,
+                progress = saved.progress ?: if (saved.outcome != null && !saved.outcome.cancelled) {
+                    OptimizerProgress(OptimizerStage.DONE, 1, 1, consumedBytes = saved.outcome.consumedBytes)
+                } else OptimizerProgress(),
             )
         }
 
@@ -163,7 +171,7 @@ class OptimizerService : Service() {
             try {
                 val file = File(app.filesDir, RESULTS_FILE)
                 file.parentFile?.mkdirs()
-                file.writeText(gson.toJson(saved))
+                    file.writeText(gson.toJson(saved.copy(progress = state.value.progress)))
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to save optimizer results", e)
             }
@@ -333,10 +341,9 @@ class OptimizerService : Service() {
                     @Suppress("DEPRECATION")
                     stopForeground(true)
                     stopSelfResult(lastStartId)
-                    mutableState.value = if (prepared) State(
-                        runId = previous.runId,
-                        results = state.value.results,
-                        outcome = state.value.outcome,
+                    mutableState.value = if (prepared) state.value.copy(
+                        isRunning = false,
+                        isStopping = false,
                         failed = failed,
                     ) else previous.copy(failed = failed)
                 }
@@ -386,10 +393,15 @@ class OptimizerService : Service() {
 
             if (oldStatus == AppStatus.Running) {
                 val ready = ServiceManager.restartAndWait(this@OptimizerService, mode)
+                var appliedDigest: String? = null
                 val valid = try {
                     if (ready) {
                         val configuration = NativeEngine.configuration(this@OptimizerService)
-                        AutoTuneManager.quickValidate(configuration.host, configuration.port.toString(), attempts = 1)?.success
+                        val proxyOk = (1..3).all {
+                            AutoTuneManager.quickValidate(configuration.host, configuration.port.toString(), attempts = 1)?.success == true
+                        }
+                        if (proxyOk) appliedDigest = configuration.diagnosticDigest()
+                        proxyOk
                     } else false
                 } catch (e: CancellationException) {
                     throw e
@@ -412,6 +424,9 @@ class OptimizerService : Service() {
                     mutableState.update { it.copy(outcome = reverted) }
                     return@withContext
                 }
+                val applied = outcomeInfo.copy(appliedConfigDigest = appliedDigest)
+                saveResults(this@OptimizerService, SavedResults(outcome.results, applied))
+                mutableState.update { it.copy(outcome = applied) }
             }
 
             NetworkMonitor.refresh(this@OptimizerService)

@@ -74,6 +74,11 @@ object AutoTuneManager {
                         error = intent.getStringExtra(TuneActions.EXTRA_ERROR),
                         httpStatus = intent.getIntExtra(TuneActions.EXTRA_HTTP_STATUS, -1).takeIf { it > 0 },
                         bodyBytes = intent.getLongExtra(TuneActions.EXTRA_BODY_BYTES, 0),
+                        phase = intent.getStringExtra(TuneActions.EXTRA_PHASE),
+                        hops = intent.getIntExtra(TuneActions.EXTRA_HOPS, 0),
+                        session = intent.getLongExtra(TuneActions.EXTRA_SESSION, 0),
+                        sampledAtElapsed = intent.getLongExtra(TuneActions.EXTRA_SAMPLE_ELAPSED, 0),
+                        configDigest = intent.getStringExtra(TuneActions.EXTRA_CONFIG_DIGEST),
                     )
                 )
             }

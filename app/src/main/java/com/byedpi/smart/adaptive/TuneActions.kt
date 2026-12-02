@@ -18,4 +18,9 @@ object TuneActions {
     const val EXTRA_ERROR = "error"
     const val EXTRA_HTTP_STATUS = "http_status"
     const val EXTRA_BODY_BYTES = "body_bytes"
+    const val EXTRA_PHASE = "phase"
+    const val EXTRA_HOPS = "hops"
+    const val EXTRA_SESSION = "session"
+    const val EXTRA_SAMPLE_ELAPSED = "sample_elapsed"
+    const val EXTRA_CONFIG_DIGEST = "config_digest"
 }

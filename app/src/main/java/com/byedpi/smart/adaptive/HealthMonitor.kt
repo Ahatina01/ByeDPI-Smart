@@ -51,7 +51,7 @@ object HealthMonitor {
 
     private const val PROBE_TIMEOUT_MS = 5_000L
     private const val MAX_DEFERRAL_MS = 10 * 60_000L
-    private const val MEDIA_SAMPLE_BYTES = 16L * 1024
+    private const val MEDIA_SAMPLE_BYTES = 32L * 1024
 
     private var scope: CoroutineScope? = null
     private var startedAt: Long = 0L
@@ -60,7 +60,7 @@ object HealthMonitor {
     private val hysteresis = HysteresisController()
     private val playback = PlaybackGuard()
 
-    fun start(context: Context, host: String, port: Int) {
+    fun start(context: Context, host: String, port: Int, configDigest: String) {
         if (scope?.isActive == true) return
         val app = context.applicationContext
         val localHost = when (host) {
@@ -69,11 +69,12 @@ object HealthMonitor {
             else -> host
         }
         startedAt = SystemClock.elapsedRealtime()
+        val session = startedAt
         hysteresis.reset()
         playback.reset()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scope ->
             scope.launch {
-                loop(app, InetSocketAddress(localHost, port))
+                loop(app, InetSocketAddress(localHost, port), session, configDigest)
             }
         }
         Log.i(TAG, "Health monitoring started")
@@ -87,7 +88,7 @@ object HealthMonitor {
 
     val isRunning: Boolean get() = scope?.isActive == true
 
-    private suspend fun loop(app: Context, proxy: InetSocketAddress) {
+    private suspend fun loop(app: Context, proxy: InetSocketAddress, session: Long, configDigest: String) {
         val target = ProbeTarget.throughput(MEDIA_SAMPLE_BYTES)
         var deferredSince: Long? = null
 
@@ -109,6 +110,11 @@ object HealthMonitor {
                     .putExtra(TuneActions.EXTRA_ERROR, sample.errorKind?.name)
                     .putExtra(TuneActions.EXTRA_HTTP_STATUS, sample.httpStatus ?: -1)
                     .putExtra(TuneActions.EXTRA_BODY_BYTES, sample.bodyBytes)
+                    .putExtra(TuneActions.EXTRA_PHASE, sample.failurePhase?.name)
+                    .putExtra(TuneActions.EXTRA_HOPS, sample.redirectHops)
+                    .putExtra(TuneActions.EXTRA_SESSION, session)
+                    .putExtra(TuneActions.EXTRA_SAMPLE_ELAPSED, SystemClock.elapsedRealtime())
+                    .putExtra(TuneActions.EXTRA_CONFIG_DIGEST, configDigest)
                     .putExtra(TuneActions.EXTRA_AT, System.currentTimeMillis())
             )
 

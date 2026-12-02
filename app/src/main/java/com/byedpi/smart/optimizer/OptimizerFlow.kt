@@ -93,7 +93,7 @@ class OptimizerFlow(
         publish(OptimizerProgress(OptimizerStage.VERIFY, total = verifyList.size))
         val verified = runVerify(verifyList)
 
-        publish(OptimizerProgress(OptimizerStage.DONE, total = 1, consumedBytes = budget.consumedBytes))
+        publish(OptimizerProgress(OptimizerStage.DONE, current = 1, total = 1, consumedBytes = budget.consumedBytes))
 
         val winner = verified
             .filter { it.score != null }
@@ -208,7 +208,9 @@ class OptimizerFlow(
             val verificationMetrics = MetricsAggregator.aggregate(samples.drop(sampleCountBeforeVerification))
             val metrics = MetricsAggregator.aggregate(samples)
             stages[candidate.id] = 3
-            if (mediaScore(samples.drop(sampleCountBeforeVerification), verificationMetrics) != null) {
+            val verification = samples.drop(sampleCountBeforeVerification)
+            val media = verification.filter { it.isMedia }
+            if (media.size >= 2 && media.all { it.success } && ScoreModel.passesGates(verificationMetrics)) {
                 verified.add(result.copy(
                     metrics = metrics,
                     score = mediaScore(samples, metrics),

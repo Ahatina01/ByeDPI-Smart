@@ -30,7 +30,7 @@ class ByeDpiVpnService : VpnService() {
 
     private val session by lazy {
         NativeSession(this, ::createTunnel) { config ->
-            HealthMonitor.start(this, config.host, config.port)
+            HealthMonitor.start(this, config.host, config.port, config.diagnosticDigest())
         }
     }
 

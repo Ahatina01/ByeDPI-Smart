@@ -33,6 +33,8 @@ data class ProbeSample(
     val errorKind: ProbeErrorKind? = null,
     val httpStatus: Int? = null,
     val isMedia: Boolean = false,
+    val failurePhase: ErrorClassifier.Phase? = null,
+    val redirectHops: Int = 0,
 ) {
     /** Throughput in kbit/s measured during the body read, if it happened. */
     val kbps: Long?
@@ -46,7 +48,7 @@ data class ProbeSample(
 /** Classifies exceptions into [ProbeErrorKind]s, phase-aware. */
 object ErrorClassifier {
 
-    enum class Phase { CONNECT, TLS, HEADERS, BODY }
+    enum class Phase { CONNECT, PROXY_TCP, SOCKS_GREETING, SOCKS_CONNECT, TLS, HEADERS, BODY }
 
     fun classify(phase: Phase, e: Throwable): ProbeErrorKind = when (phase) {
         Phase.CONNECT -> when {
@@ -55,6 +57,11 @@ object ErrorClassifier {
             e is java.net.SocketException && e.message?.contains("proxy", ignoreCase = true) == true ->
                 ProbeErrorKind.SOCKS_ERROR
             e is java.io.IOException -> ProbeErrorKind.CONNECT_TIMEOUT
+            else -> ProbeErrorKind.UNKNOWN
+        }
+        Phase.PROXY_TCP, Phase.SOCKS_GREETING, Phase.SOCKS_CONNECT -> when (e) {
+            is java.net.SocketTimeoutException -> ProbeErrorKind.CONNECT_TIMEOUT
+            is java.io.IOException -> ProbeErrorKind.SOCKS_ERROR
             else -> ProbeErrorKind.UNKNOWN
         }
         Phase.TLS -> when {

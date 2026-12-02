@@ -38,11 +38,17 @@ object StatsStore {
         val error: String? = null,
         val httpStatus: Int? = null,
         val bodyBytes: Long = 0,
+        val phase: String? = null,
+        val hops: Int = 0,
+        val session: Long = 0,
+        val sampledAtElapsed: Long = 0,
+        val configDigest: String? = null,
     )
 
     private val gson = Gson()
 
     private val healthState = MutableStateFlow<List<HealthEntry>>(emptyList())
+    private var latestNativeSession = 0L
     val health: StateFlow<List<HealthEntry>> = healthState.asStateFlow()
 
     private val journalState = MutableStateFlow<List<SwitchEntry>>(emptyList())
@@ -61,7 +67,9 @@ object StatsStore {
     }
 
     fun addHealthSample(entry: HealthEntry) {
-        val current = healthState.value.toMutableList()
+        if (entry.session < latestNativeSession) return
+        val current = if (entry.session > latestNativeSession) mutableListOf() else healthState.value.toMutableList()
+        latestNativeSession = entry.session
         current.add(entry)
         while (current.size > HEALTH_LIMIT) current.removeAt(0)
         healthState.value = current

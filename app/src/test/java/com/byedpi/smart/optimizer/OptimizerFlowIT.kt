@@ -303,6 +303,25 @@ class OptimizerFlowIT {
     }
 
     @Test
+    fun `one failed media transfer in final verification disqualifies the candidate`() = runBlocking {
+        val budget = TrafficBudget(15L * 1024 * 1024)
+        val flow = OptimizerFlow(
+            leaser = FakeLeaser(),
+            prober = FakeProber(portToArgs, budget) { args, index, target ->
+                if (args == "A" && index == 7) ProbeSample(success = false, errorKind = ProbeErrorKind.TIMEOUT)
+                else defaultScript(args, index, target)
+            },
+            budget = budget,
+            settings = settings(budget.totalBytes).copy(verifyRounds = 3),
+            publish = {},
+            configFactory = ::configFactory,
+        )
+        val outcome = flow.run(candidates("A"))
+        assertNull(outcome.winner)
+        assertTrue(outcome.results.last().errors.contains(ProbeErrorKind.TIMEOUT))
+    }
+
+    @Test
     fun `cancellation releases every engine lease`() {
         val gate = CompletableDeferred<Unit>()
         val leaser = FakeLeaser(gateArgs = "A", gate = gate)

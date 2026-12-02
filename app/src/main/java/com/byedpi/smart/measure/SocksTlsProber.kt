@@ -6,10 +6,11 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.io.InputStream
+import java.io.DataInputStream
 import java.net.InetSocketAddress
-import java.net.Proxy
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -37,29 +38,35 @@ class SocksTlsProber(
         target: ProbeTarget,
         proxy: InetSocketAddress?,
         timeoutMs: Long,
-    ): ProbeSample = withTimeoutOrNull(timeoutMs) {
+    ): ProbeSample {
+        val phase = AtomicReference(ErrorClassifier.Phase.CONNECT)
+        val redirectHops = AtomicInteger()
+        return withTimeoutOrNull(timeoutMs) {
         var current = target
         repeat(4) { hop ->
             val redirect = AtomicReference<ProbeTarget>()
-            val sample = probeOnce(current, proxy, timeoutMs, redirect)
-            current = redirect.get() ?: return@withTimeoutOrNull sample
+            redirectHops.set(hop)
+            val sample = probeOnce(current, proxy, timeoutMs, redirect, phase)
+            current = redirect.get() ?: return@withTimeoutOrNull sample.copy(redirectHops = hop)
             if (hop == 3) return@withTimeoutOrNull failedSample(ProbeErrorKind.MEDIA_RESPONSE)
         }
         failedSample(ProbeErrorKind.MEDIA_RESPONSE)
-    } ?: failedSample(ProbeErrorKind.TIMEOUT)
+        } ?: failedSample(ProbeErrorKind.TIMEOUT).copy(failurePhase = phase.get(), redirectHops = redirectHops.get())
+    }
 
     private suspend fun probeOnce(
         target: ProbeTarget,
         proxy: InetSocketAddress?,
         timeoutMs: Long,
         redirect: AtomicReference<ProbeTarget>,
+        phase: AtomicReference<ErrorClassifier.Phase>,
     ): ProbeSample =
         suspendCancellableCoroutine { continuation ->
-            val socket = if (proxy == null) Socket() else Socket(Proxy(Proxy.Type.SOCKS, proxy))
+            val socket = Socket()
             continuation.invokeOnCancellation { closeSocket(socket) }
             Dispatchers.IO.dispatch(continuation.context, Runnable {
                 continuation.resumeWith(runCatching {
-                    measure(target, proxy, timeoutMs, socket, continuation.context, redirect)
+                    measure(target, proxy, timeoutMs, socket, continuation.context, redirect, phase)
                 })
             })
         }
@@ -71,9 +78,11 @@ class SocksTlsProber(
         raw: Socket,
         coroutineContext: CoroutineContext,
         redirect: AtomicReference<ProbeTarget>,
+        currentPhase: AtomicReference<ErrorClassifier.Phase>,
     ): ProbeSample {
         var tls: SSLSocket? = null
         var phase = ErrorClassifier.Phase.CONNECT
+        currentPhase.set(phase)
         var accountedBytes = 0L
         return try {
             coroutineContext.ensureActive()
@@ -86,15 +95,27 @@ class SocksTlsProber(
             // 1. connect (SOCKS5 handshake happens inside connect for proxy sockets)
             val connectStart = System.nanoTime()
             raw.tcpNoDelay = true
-            val destination = if (proxy == null) InetSocketAddress(target.host, target.port)
-            else InetSocketAddress.createUnresolved(target.host, target.port)
-            raw.connect(destination, timeoutMs.toInt())
+            if (proxy == null) {
+                raw.connect(InetSocketAddress(target.host, target.port), timeoutMs.toInt())
+            } else {
+                phase = ErrorClassifier.Phase.PROXY_TCP
+                currentPhase.set(phase)
+                raw.connect(proxy, timeoutMs.toInt())
+                raw.soTimeout = timeoutMs.toInt()
+                phase = ErrorClassifier.Phase.SOCKS_GREETING
+                currentPhase.set(phase)
+                negotiateSocks(raw, target) {
+                    phase = ErrorClassifier.Phase.SOCKS_CONNECT
+                    currentPhase.set(phase)
+                }
+            }
             val connectMs = elapsedMs(connectStart)
 
             coroutineContext.ensureActive()
 
             // 2. TLS handshake (end-to-end TLS, the proxy only relays bytes)
             phase = ErrorClassifier.Phase.TLS
+            currentPhase.set(phase)
             val tlsStart = System.nanoTime()
             val ssl = sslFactory.createSocket(raw, target.host, target.port, true) as SSLSocket
             tls = ssl
@@ -112,6 +133,7 @@ class SocksTlsProber(
 
             // 3. HTTP request, time to first byte
             phase = ErrorClassifier.Phase.HEADERS
+            currentPhase.set(phase)
             val ttfbStart = System.nanoTime()
             val request = buildString {
                 append("GET ").append(target.path).append(" HTTP/1.1\r\n")
@@ -154,6 +176,7 @@ class SocksTlsProber(
 
             // 4. body
             phase = ErrorClassifier.Phase.BODY
+            currentPhase.set(phase)
             var bodyBytes = 0L
             var bodyMs: Long? = null
             if (target.maxBodyBytes > 0 && statusOk) {
@@ -184,13 +207,13 @@ class SocksTlsProber(
                 httpStatus = status,
             )
         } catch (e: javax.net.ssl.SSLException) {
-            failedSample(ErrorClassifier.classify(phase, e))
+            failedSample(ErrorClassifier.classify(phase, e)).copy(failurePhase = phase)
         } catch (e: java.net.SocketTimeoutException) {
-            failedSample(ErrorClassifier.classify(phase, e))
+            failedSample(ErrorClassifier.classify(phase, e)).copy(failurePhase = phase)
         } catch (e: java.net.ConnectException) {
-            failedSample(ProbeErrorKind.SOCKS_ERROR)
+            failedSample(ProbeErrorKind.SOCKS_ERROR).copy(failurePhase = phase)
         } catch (e: IOException) {
-            failedSample(ErrorClassifier.classify(phase, e))
+            failedSample(ErrorClassifier.classify(phase, e)).copy(failurePhase = phase)
         } finally {
             budget?.consume(accountedBytes)
             if (tls != null) closeSocket(tls)
@@ -203,6 +226,30 @@ class SocksTlsProber(
             socket.close()
         } catch (_: IOException) {
         }
+    }
+
+    private fun negotiateSocks(socket: Socket, target: ProbeTarget, greetingComplete: () -> Unit) {
+        val input = DataInputStream(socket.getInputStream())
+        val output = socket.getOutputStream()
+        output.write(byteArrayOf(5, 1, 0))
+        if (input.readUnsignedByte() != 5 || input.readUnsignedByte() != 0) {
+            throw IOException("SOCKS5 authentication method rejected")
+        }
+        greetingComplete()
+        val host = target.host.toByteArray(Charsets.US_ASCII)
+        if (host.size !in 1..255) throw IOException("Invalid SOCKS5 destination")
+        output.write(byteArrayOf(5, 1, 0, 3, host.size.toByte()) + host +
+            byteArrayOf((target.port shr 8).toByte(), target.port.toByte()))
+        if (input.readUnsignedByte() != 5 || input.readUnsignedByte() != 0 || input.readUnsignedByte() != 0) {
+            throw IOException("SOCKS5 destination rejected")
+        }
+        val addressSize = when (input.readUnsignedByte()) {
+            1 -> 4
+            3 -> input.readUnsignedByte()
+            4 -> 16
+            else -> throw IOException("Invalid SOCKS5 address type")
+        }
+        input.readFully(ByteArray(addressSize + 2))
     }
 
     private fun elapsedMs(startNanos: Long): Long =

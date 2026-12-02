@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -27,6 +28,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.byedpi.smart.R
 import com.byedpi.smart.data.AppStatus
+import com.byedpi.smart.measure.MediaHealth
+import com.byedpi.smart.measure.mediaHealth
+import kotlinx.coroutines.delay
 import com.byedpi.smart.optimizer.OptimizerStage
 import com.byedpi.smart.ui.AppViewModel
 import com.byedpi.smart.ui.MetricCard
@@ -47,14 +51,20 @@ fun HomeScreen(
     val starting = status.first == AppStatus.Starting
     val optimizing = optimizer.isRunning
 
-    val recent = if (running) health.takeLast(20) else emptyList()
+    val now by produceState(android.os.SystemClock.elapsedRealtime(), running) {
+        while (running) {
+            value = android.os.SystemClock.elapsedRealtime()
+            delay(5_000)
+        }
+    }
+    val recent = if (running) health.takeLast(20).filter { now - it.sampledAtElapsed in 0..180_000 } else emptyList()
     val okSamples = recent.filter { it.ok }
     val latency = okSamples.mapNotNull { it.ttfbMs }.sorted().let {
         if (it.isEmpty()) null else it[it.size / 2]
     }
     val stability = if (recent.size < 5) null else recent.count { it.ok } * 100 / recent.size
     val speed = recent.lastOrNull()?.kbps
-    val youtubeOk = recent.lastOrNull()?.ok
+    val media = mediaHealth(recent.map { it.ok }, recent.lastOrNull()?.let { now - it.sampledAtElapsed }, running)
 
     Column(
         modifier = Modifier
@@ -127,10 +137,10 @@ fun HomeScreen(
             )
             MetricCard(
                 title = stringResource(R.string.metric_youtube),
-                value = when (youtubeOk) {
-                    true -> stringResource(R.string.youtube_ok)
-                    false -> stringResource(R.string.youtube_fail)
-                    null -> stringResource(R.string.youtube_unknown)
+                value = when (media) {
+                    MediaHealth.REPEATED_RANGE_OK -> stringResource(R.string.youtube_ok)
+                    MediaHealth.DEGRADED -> stringResource(R.string.youtube_fail)
+                    MediaHealth.WAITING, MediaHealth.STALE -> stringResource(R.string.youtube_unknown)
                 },
                 modifier = Modifier.weight(1f),
             )
